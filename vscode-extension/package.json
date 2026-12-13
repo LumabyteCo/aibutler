@@ -43,6 +43,11 @@
           "type": "string",
           "default": "http://localhost:3377",
           "description": "URL of the AI Butler server"
+        },
+        "aibutler.apiToken": {
+          "type": "string",
+          "default": "",
+          "description": "Bearer token for Butler's local HTTP API. Get it with `aibutler vault get butler_http_token`. Required by /api/vscode/ since the auth-hardening change."
         }
       }
     }

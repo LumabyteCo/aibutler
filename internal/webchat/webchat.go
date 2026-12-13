@@ -23,6 +23,7 @@ type Config struct {
 	MaxConnections int   // max concurrent WebSocket connections (0 = 100 default)
 	Pipeline       *media.Pipeline
 	ExtraHandlers  map[string]http.Handler // Additional route prefixes to mount (e.g., "/api/dashboard/" -> handler)
+	AllowedOrigins []string                // extra WebSocket origin host patterns (e.g. "localhost:5173") beyond same-host/loopback
 }
 
 // DefaultConfig returns sensible defaults.
@@ -211,6 +212,30 @@ func (a *Adapter) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
+// wsAcceptOptions builds the WebSocket origin policy.
+//
+// Loopback binds used to set InsecureSkipVerify, which accepts ANY origin:
+// a hostile web page could open a WebSocket to the loopback listener and
+// send chat frames straight into the agent — no network-visible bind
+// required. nhooyr always allows same-host origins and requests with no
+// Origin header, so tightening this only blocks genuinely cross-origin
+// browser pages; CLI and agent WebSocket clients are unaffected.
+func (a *Adapter) wsAcceptOptions() *websocket.AcceptOptions {
+	if !isLoopbackBind(a.cfg.BindAddress) {
+		// Non-loopback: keep nhooyr's default same-host check. The CORS
+		// middleware in internet.go handles public deployments.
+		return &websocket.AcceptOptions{}
+	}
+	patterns := []string{"localhost:*", "127.0.0.1:*", "[::1]:*"}
+	patterns = append(patterns, a.cfg.AllowedOrigins...)
+	return &websocket.AcceptOptions{OriginPatterns: patterns}
+}
+
+// isLoopbackBind reports whether the configured bind address is loopback-only.
+func isLoopbackBind(bind string) bool {
+	return bind == "localhost" || bind == "127.0.0.1" || bind == "::1"
+}
+
 func (a *Adapter) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	// Enforce connection limit to prevent resource exhaustion.
 	maxConns := a.cfg.MaxConnections
@@ -225,12 +250,7 @@ func (a *Adapter) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		// InsecureSkipVerify allows any WebSocket origin. Safe for localhost binding
-		// (default). For internet-facing deployments, the CORS middleware in
-		// internet.go handles origin validation before reaching this handler.
-		InsecureSkipVerify: a.cfg.BindAddress == "localhost" || a.cfg.BindAddress == "127.0.0.1" || a.cfg.BindAddress == "::1",
-	})
+	conn, err := websocket.Accept(w, r, a.wsAcceptOptions())
 	if err != nil {
 		log.Printf("webchat: ws accept: %v", err)
 		return

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/LumabyteCo/aibutler/internal/capability"
 )
 
 // ToolCaller invokes a tool by name with JSON input.
@@ -42,6 +44,16 @@ type Deps struct {
 	Caps       []string // Approved capabilities from manifest
 	PluginID   int64
 	PluginName string
+}
+
+// pluginCapabilities converts the manifest's approved capability strings
+// into engine capabilities for the dispatcher's per-tool check.
+func pluginCapabilities(caps []string) []capability.Capability {
+	out := make([]capability.Capability, 0, len(caps))
+	for _, c := range caps {
+		out = append(out, capability.Capability{Resource: c})
+	}
+	return out
 }
 
 // hasCap returns true if the capability list includes the given cap.
@@ -121,6 +133,13 @@ func ExecuteToolCall(ctx context.Context, deps *Deps, input []byte) ([]byte, err
 	if deps.ToolCaller == nil {
 		return marshalResponse(ToolCallResponse{Error: "no tool executor configured"})
 	}
+
+	// Forward the plugin's OWN grants, not the host process's: the tool
+	// dispatcher re-checks each tool's capability against this set. Without
+	// it a plugin holding only the broad "tool.call" capability could
+	// execute any registered tool by name and skip the per-tool capability,
+	// confirmation and hook checks entirely.
+	ctx = capability.WithCaps(ctx, capability.NewCapabilitySet(pluginCapabilities(deps.Caps)))
 
 	result, err := deps.ToolCaller.CallTool(ctx, req.Tool, req.Args)
 	if err != nil {
