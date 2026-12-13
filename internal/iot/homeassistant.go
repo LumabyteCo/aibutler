@@ -22,6 +22,11 @@ const (
 	haMaxAttempts  = 3
 	haBaseBackoff  = 250 * time.Millisecond
 	haMaxRetryWait = 5 * time.Second
+
+	// haMaxResponseBytes caps any single HA response body. A real state
+	// registry with hundreds of entities is well under 1 MiB; 4 MiB leaves
+	// generous headroom without allowing an unbounded read.
+	haMaxResponseBytes = 4 << 20
 )
 
 // HomeAssistantAdapter talks to a Home Assistant instance over its REST API
@@ -175,12 +180,26 @@ func (h *HomeAssistantAdapter) Execute(ctx context.Context, cmd Command) error {
 	if service == "" { // pure read-back; nothing to call
 		return nil
 	}
-	body := map[string]interface{}{
-		"entity_id": cmd.DeviceID,
+	// The entity a command operates on is decided by the Controller's
+	// capability/tier/PIN check against cmd.DeviceID. Service params are
+	// caller-supplied JSON, so they must never be able to name a different
+	// entity — otherwise a tier-2 command could carry
+	// params.entity_id=<tier-3 device> and reach a PIN-gated device without
+	// any PIN check.
+	if v, ok := cmd.Params["entity_id"]; ok {
+		if s, _ := v.(string); s != cmd.DeviceID {
+			return fmt.Errorf(
+				"ha: params.entity_id %q does not match the authorized device %q — "+
+					"refusing to retarget a command after its safety check", s, cmd.DeviceID)
+		}
 	}
+	body := map[string]interface{}{}
 	for k, v := range payload {
 		body[k] = v
 	}
+	// Re-assert after merging: the authorized device always wins, including
+	// for params that merely repeat it.
+	body["entity_id"] = cmd.DeviceID
 	// Retrying a POST is only safe when replaying it cannot double-apply
 	// the effect. turn_on/turn_off/lock/unlock/set_* are idempotent;
 	// toggle flips state and must never be replayed after an ambiguous
@@ -379,7 +398,23 @@ func (h *HomeAssistantAdapter) do(ctx context.Context, method, path string, payl
 				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 				return nil
 			}
-			return json.NewDecoder(resp.Body).Decode(out)
+			// The success path is the untrusted-input surface: a compromised
+			// or spoofed instance could otherwise stream an unbounded body
+			// and exhaust memory. Read at most cap+1 so an oversized
+			// response is detected rather than silently truncated into a
+			// valid prefix, then unmarshal strictly (which also rejects
+			// trailing garbage after the first JSON value).
+			data, err := io.ReadAll(io.LimitReader(resp.Body, haMaxResponseBytes+1))
+			if err != nil {
+				return err
+			}
+			if len(data) > haMaxResponseBytes {
+				return fmt.Errorf("ha: response exceeds %d bytes — refusing to decode an unbounded body", haMaxResponseBytes)
+			}
+			if err := json.Unmarshal(data, out); err != nil {
+				return fmt.Errorf("ha: decode response: %w", err)
+			}
+			return nil
 		}
 
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 512))

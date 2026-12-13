@@ -128,7 +128,7 @@ func (c *Controller) screenshot(ctx context.Context) ([]byte, error) {
 
 // captureToTempPNG runs cmd (which must write a PNG to path), then reads
 // and returns the bytes. Shared by the per-OS screenshot backends.
-func (c *Controller) captureToTempPNG(ctx context.Context, label string, build func(path string) *exec.Cmd, permHint string) ([]byte, error) {
+func (c *Controller) captureToTempPNG(ctx context.Context, label string, build func(ctx context.Context, path string) *exec.Cmd, permHint string) ([]byte, error) {
 	tmp, err := os.CreateTemp("", "aibutler-shot-*.png")
 	if err != nil {
 		return nil, fmt.Errorf("%s: temp file: %w", label, err)
@@ -139,7 +139,10 @@ func (c *Controller) captureToTempPNG(ctx context.Context, label string, build f
 
 	execCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	cmd := build(path)
+	// The builder MUST receive execCtx, not the parent ctx: passing the
+	// parent would leave the capture process with no deadline at all and
+	// c.timeout would only affect the wording of the error.
+	cmd := build(execCtx, path)
 	var stderr bytes.Buffer
 	cmd.Stderr = &limitWriter{w: &stderr, remaining: maxOutputBytes}
 	if err := cmd.Run(); err != nil {
