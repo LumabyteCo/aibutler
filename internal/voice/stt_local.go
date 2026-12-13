@@ -155,11 +155,17 @@ func (p *CommandSTTProvider) Transcribe(ctx context.Context, audio []byte, forma
 	}
 	defer os.RemoveAll(dir)
 
-	ext := strings.TrimPrefix(string(format), ".")
-	if ext == "" {
-		ext = "wav"
+	ext, err := safeAudioExtension(format)
+	if err != nil {
+		return nil, err
 	}
 	audioPath := filepath.Join(dir, "input."+ext)
+	// Defense in depth: the allowlist already excludes separators, but the
+	// joined path must be proven to stay inside the temp dir before any
+	// attacker-supplied bytes are written to it.
+	if !strings.HasPrefix(audioPath, dir+string(filepath.Separator)) {
+		return nil, fmt.Errorf("voice: audio path %q escapes the STT temp dir", audioPath)
+	}
 	if err := os.WriteFile(audioPath, audio, 0o600); err != nil {
 		return nil, fmt.Errorf("voice: STT write audio: %w", err)
 	}
@@ -189,6 +195,43 @@ func (p *CommandSTTProvider) Transcribe(ctx context.Context, audio []byte, forma
 		return nil, fmt.Errorf("voice: stt command produced an empty transcript")
 	}
 	return &TranscribeResult{Text: text}, nil
+}
+
+// supportedAudioFormats lists the extensions a caller may supply as the
+// audio format. These become part of a temp file name, so the set is
+// deliberately explicit rather than "anything that looks like an extension".
+const supportedAudioFormats = "wav, wave, mp3, m4a, mp4, aac, flac, ogg, oga, opus, webm, aiff, aif, caf, raw, pcm, s16le, wma, 3gp, amr, mkv"
+
+var allowedAudioExtensions = func() map[string]bool {
+	m := make(map[string]bool)
+	for _, e := range strings.Split(supportedAudioFormats, ", ") {
+		m[e] = true
+	}
+	return m
+}()
+
+// safeAudioExtension validates the caller/model-supplied audio format before
+// it becomes part of a temp file name.
+//
+// voice.transcribe takes `format` as a free JSON string, and unknown formats
+// fall through to this provider unchanged. Joining it unchecked
+// ("input."+format) let a format such as "x/../../name" escape the temp dir
+// and write attacker-controlled bytes at an arbitrary path; shell
+// metacharacters in it also became dangerous for interpreter-form STT
+// commands that embed {audio} in a script string. An allowlist plus the
+// containment check at the call site closes both.
+func safeAudioExtension(format AudioFormat) (string, error) {
+	ext := strings.ToLower(strings.TrimSpace(string(format)))
+	ext = strings.TrimPrefix(ext, ".")
+	if ext == "" {
+		return "wav", nil
+	}
+	if !allowedAudioExtensions[ext] {
+		return "", fmt.Errorf(
+			"voice: unsupported audio format %q — it becomes a temp file name, so only known audio extensions are accepted (%s)",
+			string(format), supportedAudioFormats)
+	}
+	return ext, nil
 }
 
 func substituteSTTPlaceholders(argv []string, audioPath, dir string) []string {

@@ -116,7 +116,11 @@ func (e *EmbeddingOpenAI) embedBatch(ctx context.Context, inputs []string) ([][]
 
 	embeddings := make([][]float32, len(result.Data))
 	for _, d := range result.Data {
-		if d.Index < len(embeddings) {
+		// Index is remote input from the embedding endpoint. A negative
+		// value passes a naive upper-bound check and panics on indexing,
+		// so a hostile or broken OpenAI-compatible server could crash the
+		// process with {"index": -1}. Validate both bounds.
+		if d.Index >= 0 && d.Index < len(embeddings) {
 			embeddings[d.Index] = float64sToFloat32s(d.Embedding)
 		}
 	}

@@ -12,7 +12,7 @@ import (
 func (c *Controller) screenshotDarwin(ctx context.Context) ([]byte, error) {
 	// -x: no capture sound. -t png: PNG output.
 	return c.captureToTempPNG(ctx, "screen.capture",
-		func(path string) *exec.Cmd {
+		func(ctx context.Context, path string) *exec.Cmd {
 			return exec.CommandContext(ctx, "screencapture", "-x", "-t", "png", path) //nolint:gosec
 		},
 		"AI Butler lacks Screen Recording permission — grant it in System Settings ▸ Privacy & Security ▸ Screen Recording")
@@ -45,7 +45,7 @@ func (c *Controller) screenshotLinux(ctx context.Context) ([]byte, error) {
 		}
 		t := t // capture loop var
 		return c.captureToTempPNG(ctx, "screen.capture",
-			func(path string) *exec.Cmd {
+			func(ctx context.Context, path string) *exec.Cmd {
 				return exec.CommandContext(ctx, t.bin, t.argsFor(path)...) //nolint:gosec
 			}, "")
 	}
@@ -77,7 +77,7 @@ $g.Dispose(); $bmp.Dispose()
 func (c *Controller) screenshotWindows(ctx context.Context) ([]byte, error) {
 	ps := resolvePowerShell()
 	return c.captureToTempPNG(ctx, "screen.capture",
-		func(path string) *exec.Cmd {
+		func(ctx context.Context, path string) *exec.Cmd {
 			// Pass the temp path as a positional arg ($args[0]) rather
 			// than interpolating it into the script body — no injection
 			// surface (and the path is server-controlled anyway).

@@ -18,7 +18,8 @@ type mockHA struct {
 	mu         sync.Mutex
 	entities   []map[string]interface{}
 	services   []string // "light.turn_on:light.kitchen" records
-	statusCode int      // if non-zero, all calls return this
+	bodies     []map[string]interface{}
+	statusCode int // if non-zero, all calls return this
 }
 
 func newMockHA() *mockHA {
@@ -112,6 +113,7 @@ func (m *mockHA) handler() http.Handler {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			entityID, _ := body["entity_id"].(string)
 			m.services = append(m.services, domain+"."+service+":"+entityID)
+			m.bodies = append(m.bodies, body)
 			w.WriteHeader(http.StatusOK)
 			_ = json.NewEncoder(w).Encode([]map[string]interface{}{})
 

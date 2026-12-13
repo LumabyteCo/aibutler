@@ -131,11 +131,8 @@ func (a *Adapter) connect(ctx context.Context) error {
 		return fmt.Errorf("discord: send identify: %w", err)
 	}
 
-	// Start heartbeat loop.
-	interval := time.Duration(helloData.HeartbeatInterval) * time.Millisecond
-	if interval == 0 {
-		interval = 41250 * time.Millisecond // Default fallback.
-	}
+	// Start heartbeat loop. The interval comes from the remote gateway.
+	interval := heartbeatInterval(helloData.HeartbeatInterval)
 
 	// Cancel old heartbeat loop before starting new one.
 	a.mu.Lock()
@@ -200,6 +197,23 @@ func (a *Adapter) Send(ctx context.Context, accountID string, msg channel.Outgoi
 // SendTyping sends a typing indicator to a channel.
 func (a *Adapter) SendTyping(ctx context.Context, accountID string) error {
 	return a.api.TriggerTyping(ctx, accountID)
+}
+
+// heartbeatInterval converts the gateway hello's heartbeat_interval
+// (milliseconds) into a ticker interval.
+//
+// This is remote input, not configuration: a zero or negative value makes
+// time.NewTicker panic, which is the crash being guarded against. Small
+// positive intervals are legitimate — the package's own heartbeat test uses
+// 100ms — so they pass through unchanged. An absurdly large interval would
+// silence the heartbeat entirely, so it falls back to Discord's usual 41.25s.
+func heartbeatInterval(ms int) time.Duration {
+	const fallback = 41250 * time.Millisecond
+	d := time.Duration(ms) * time.Millisecond
+	if d <= 0 || d > 10*time.Minute {
+		return fallback
+	}
+	return d
 }
 
 func (a *Adapter) heartbeatLoop(ctx context.Context, interval time.Duration) {
