@@ -137,6 +137,112 @@ func TestChrome_ScreenshotReturnsPNG(t *testing.T) {
 	}
 }
 
+// TestChrome_SelectOptionSetsValue covers the migrated SetValue call: the
+// <select>'s real value must change, not just its rendered text. The read
+// back goes through a button so the assertion does not depend on whether
+// SetValue fires a change event.
+func TestChrome_SelectOptionSetsValue(t *testing.T) {
+	c := chromeOrSkip(t)
+	srv := htmlServer(t, `<html><head><title>Select</title></head><body>
+		<select id="s">
+			<option value="a" selected>Alpha</option>
+			<option value="b">Beta</option>
+		</select>
+		<button id="show" onclick="document.getElementById('result').textContent = 'value=' + document.getElementById('s').value">Show</button>
+		<div id="result"></div>
+		</body></html>`)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+
+	if _, _, err := c.Navigate(ctx, srv.URL); err != nil {
+		t.Fatalf("Navigate: %v", err)
+	}
+	if err := c.SelectOption(ctx, "#s", "b"); err != nil {
+		t.Fatalf("SelectOption: %v", err)
+	}
+	if err := c.Click(ctx, "#show"); err != nil {
+		t.Fatalf("Click: %v", err)
+	}
+	text, err := c.ReadText(ctx)
+	if err != nil {
+		t.Fatalf("ReadText: %v", err)
+	}
+	if !strings.Contains(text, "value=b") {
+		t.Errorf("after SelectOption, page text = %q, want it to contain 'value=b'", text)
+	}
+}
+
+// TestChrome_SubmitSubmitsForm covers the migrated Submit call on an input
+// inside a form.
+//
+// chromedp's Submit calls HTMLFormElement.submit(), which deliberately does
+// NOT fire the form's submit event — js/submit.js is byte-identical in
+// chromedp v0.15.1 and v0.21.0, so an onsubmit-based assertion would be
+// testing something that never happened. The assertion here is a real
+// navigation instead: the server must receive the typed value as a query
+// parameter, and the live page must end up on the submission result.
+func TestChrome_SubmitSubmitsForm(t *testing.T) {
+	c := chromeOrSkip(t)
+	got := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if r.URL.Path == "/submitted" {
+			select {
+			case got <- r.URL.Query().Get("q"):
+			default:
+			}
+			_, _ = w.Write([]byte(`<html><body><p>submission received</p></body></html>`))
+			return
+		}
+		_, _ = w.Write([]byte(`<html><head><title>Submit</title></head><body>
+			<form action="/submitted" method="get">
+				<input id="q" name="q" type="text">
+			</form>
+			</body></html>`))
+	}))
+	t.Cleanup(srv.Close)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+
+	if _, _, err := c.Navigate(ctx, srv.URL); err != nil {
+		t.Fatalf("Navigate: %v", err)
+	}
+	if err := c.Fill(ctx, "#q", "ada"); err != nil {
+		t.Fatalf("Fill: %v", err)
+	}
+	if err := c.Submit(ctx, "#q"); err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+
+	select {
+	case q := <-got:
+		if q != "ada" {
+			t.Errorf("server received q = %q, want 'ada'", q)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("server never received the form submission")
+	}
+
+	// The submission navigates the live page; poll because the read can
+	// race the navigation and briefly see an empty body.
+	deadline := time.Now().Add(10 * time.Second)
+	var text string
+	for time.Now().Before(deadline) {
+		var err error
+		text, err = c.ReadText(ctx)
+		if err != nil {
+			t.Fatalf("ReadText after submit: %v", err)
+		}
+		if strings.Contains(text, "submission received") {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Errorf("after Submit, page text = %q, want the submission result page", text)
+}
+
 // TestInteractive_LiveExecution drives the real click path through the
 // InteractiveClient (with a Chrome backend attached), confirming the
 // validation pre-checks and live execution compose.
