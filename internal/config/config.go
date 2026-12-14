@@ -107,7 +107,15 @@ type ShellConfig struct {
 
 // SecurityConfig holds security-related settings.
 type SecurityConfig struct {
-	Shell ShellConfig `yaml:"shell"`
+	Shell       ShellConfig       `yaml:"shell"`
+	AppleScript AppleScriptConfig `yaml:"applescript"`
+}
+
+// AppleScriptConfig controls the macOS AppleScript/JXA executor.
+type AppleScriptConfig struct {
+	// AllowJXA enables JavaScript-for-Automation. Default false: the
+	// allowlist is an AppleScript first-word check and cannot confine JXA.
+	AllowJXA bool `yaml:"allow_jxa"`
 }
 
 // VaultRequestConfig controls the credential broker (vault.request tool).
@@ -188,6 +196,12 @@ type IoTConfig struct {
 	// The long-lived access token is NOT stored here — it lives in the
 	// vault under the "homeassistant_token" key.
 	HAURL string `yaml:"ha_url"`
+
+	// HAAllowInsecureHTTP permits a plain http:// HAURL to a NON-local host.
+	// Default false: the adapter sends a long-lived bearer token with every
+	// request, so plaintext HTTP to anything beyond the local network is
+	// refused. Loopback always works; LAN addresses work with a warning.
+	HAAllowInsecureHTTP bool `yaml:"ha_allow_insecure_http"`
 
 	// HATierPolicy carries per-entity tier overrides, e.g.:
 	//   tier_policy:
@@ -586,15 +600,19 @@ func Default() *Config {
 					// configurations.security.shell.allowed in config.yaml.
 					// Destructive commands (rm, mv, cp, chmod, sudo, curl,
 					// wget, git, ssh, docker, kill) are intentionally NOT
-					// in the default — the shell sandbox also blocks $VAR
-					// expansion and shell metacharacters, so this list is
-					// safe as a starting point.
+					// in the default. The interpreter also rejects shell
+					// metacharacters, find's -exec/-delete family and all
+					// redirections. `env` is deliberately absent too: `env sh
+					// -c ...` would delegate execution past the first-command
+					// check (printenv remains for reading variables).
+					// This is a safety rail, NOT an OS sandbox — the
+					// interpreter runs in-process.
 					Allowed: []string{
 						"ls", "cat", "head", "tail", "wc",
 						"grep", "find", "echo", "pwd", "date",
 						"uname", "whoami", "hostname", "which",
 						"basename", "dirname", "file", "stat",
-						"sort", "uniq", "cut", "tr", "env",
+						"sort", "uniq", "cut", "tr",
 						"printenv", "true", "false",
 					},
 				},
