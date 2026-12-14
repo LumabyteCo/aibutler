@@ -88,17 +88,26 @@ export function deactivate() {
 async function sendToButler(action: string, payload: Record<string, string>) {
     const config = vscode.workspace.getConfiguration('aibutler');
     const serverUrl = config.get<string>('serverUrl', 'http://localhost:3377');
+    const apiToken = config.get<string>('apiToken', '');
 
     agentStatusBar.text = '$(sync~spin) Butler: working...';
 
     try {
         const response = await fetch(`${serverUrl}/api/vscode/${action}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                // Butler's local HTTP API requires a bearer token (vault key
+                // butler_http_token) since the auth-hardening change.
+                ...(apiToken ? { 'Authorization': `Bearer ${apiToken}` } : {}),
+            },
             body: JSON.stringify(payload),
         });
 
         if (!response.ok) {
+            if (response.status === 401) {
+                throw new Error('Unauthorized (401). Set aibutler.apiToken to the value of `aibutler vault get butler_http_token`.');
+            }
             throw new Error(`Server returned ${response.status}`);
         }
 

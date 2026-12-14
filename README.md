@@ -27,7 +27,7 @@
 
 ---
 
-> **🚀 v0.7.1 — Fast Intents & Routines (security patch).** AI Butler is an ambitious project — **149 packages, 2,276 passing tests, 59 internal security review passes.** The core (memory, webchat, scheduler, agent loop, MCP integration) is production-ready; several advanced features are in beta and labeled clearly below. We built this in the open and we'd love your help finishing it. [See what's ready →](#whats-in-this-release) · [Releases →](https://github.com/LumabyteCo/aibutler/releases)
+> **🚀 v0.7.1 — Fast Intents & Routines (security patch).** AI Butler is an ambitious project — **149 packages, 2,287 passing tests, 59 internal security review passes.** The core (memory, webchat, scheduler, agent loop, MCP integration) is production-ready; several advanced features are in beta and labeled clearly below. We built this in the open and we'd love your help finishing it. [See what's ready →](#whats-in-this-release) · [Releases →](https://github.com/LumabyteCo/aibutler/releases)
 
 > **✨ New in v0.6.0:**
 > **A real Home Assistant adapter** — natural-language device control with a three-tier safety model (*"unlock the front door" demands a confirmation + PIN, by default*). Plus **chat history that survives reloads**, honest cost tracking for Ollama Cloud, provider failures that explain themselves in chat, a security fix that keeps PINs out of model context, editor-extension API endpoints, and a truth pass over every number in this README. [Jump to smart home →](#connect-your-smart-home-optional--beta)
@@ -52,7 +52,7 @@ Your AI should work wherever you are — your phone, your terminal, your smart h
 | 🛡️ **Security-first** | Capability-gated tools with a full audit trail, RBAC, FIDO2/WebAuthn, OIDC SSO, WASM plugin sandbox, SSRF protection, shell allowlisting. Verified by repeated internal security review passes (an external audit is planned for v1.0). |
 | 🖥️ **Clean built-in web UI** | 7-panel sidebar dashboard — chat, home, memories browser, connected apps, missions, spending, settings. No framework, no build step, embedded in the binary. |
 | 💾 **Self-hosted & private** | Single Go binary. Your data stays on your machine. Runs from Raspberry Pi to cloud. Zero telemetry unless you explicitly opt in. |
-| 🌍 **Open source** | Apache 2.0 licensed (patent grant included). 2,276 tests. 149 packages. Zero CVEs (`govulncheck` verified). |
+| 🌍 **Open source** | Apache 2.0 licensed (patent grant included). 2,287 tests. 149 packages. Zero CVEs (`govulncheck` verified). |
 
 ---
 
@@ -100,7 +100,7 @@ We wrote the code and it compiles + passes unit tests, but we haven't put these 
 | **A2A v2 protocol compliance** — handler works, conformance suite pending | `beta` | [#a2a-interop](../../issues/new?labels=beta&title=A2A+interop+report) |
 | **MCP server mode** (exposing Butler's tools to other MCP clients) | `beta` | [#mcp-server-test](../../issues/new?labels=beta&title=MCP+server+test) |
 | **WASM plugin sandbox** (Extism runtime) — runtime ready, sample plugins coming | `beta` | [#plugin-feedback](../../issues/new?labels=beta&title=Plugin+feedback) |
-| **Editor extension API** — `/api/vscode/{ask,explain,fix,tests}` endpoints ship in the webchat; the scaffold extension talks to them through the full agent pipeline | `beta` | — |
+| **Editor extension API** — `/api/vscode/{ask,explain,fix,tests}` endpoints ship in the webchat; the scaffold extension talks to them through the full agent pipeline. Requires a bearer token (see Security) | `beta` | — |
 | **OIDC SSO** (Auth0, Okta, Keycloak, Authelia, ZITADEL) | `beta` | [#sso-test](../../issues/new?labels=beta&title=OIDC+test) |
 | **FIDO2 / WebAuthn** (hardware security keys) | `beta` | — |
 | **TOTP 2FA** | `beta` | — |
@@ -285,7 +285,7 @@ aibutler vault set whatsapp_phone_number_id YOUR_PHONE_ID
 
 | Metric | Value |
 |--------|-------|
-| Tests (passing, race-free) | **2,276** |
+| Tests (passing, race-free) | **2,287** |
 | Go packages | **149** |
 | SQLite tables | **78** |
 | Database migrations | **23** |
@@ -309,6 +309,7 @@ AI Butler is built with a security-first architecture:
 - **WASM plugin sandbox** (Extism) — plugins can't access filesystem or network without declared grants
 - **Shell command allowlisting** with namespace isolation (Linux `unshare`, macOS `sandbox-exec`)
 - **Webhook signature verification** (Telegram secret token, Slack HMAC-SHA256, Discord Ed25519)
+- **Local HTTP API authentication** — MCP v2 (`/mcp/v2`), the editor endpoint (`/api/vscode/`) and, once a configuration exists, the setup wizard (`/api/setup/`) require `Authorization: Bearer <token>` plus `Content-Type: application/json`, and reject cross-origin browser requests. Loopback WebSockets enforce an origin allowlist instead of accepting any origin. The token is generated on first run and stored in the vault: `aibutler vault get butler_http_token`
 - **Rate limiting** on all external-facing endpoints
 - **Zero CVEs** — `govulncheck` verified clean
 - **Responsible disclosure** — see [SECURITY.md](SECURITY.md)

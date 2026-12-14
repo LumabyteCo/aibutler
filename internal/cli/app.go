@@ -248,9 +248,13 @@ type App struct {
 	// VSCodeRunnerSetter is set by Bootstrap so cmd_run can inject the
 	// agent factory into the /api/vscode/ handler once the model resolves.
 	VSCodeRunnerSetter interface{ SetRunner(webchat.AgentRunner) }
-	SubprocessBridges  map[string]*subprocpkg.Adapter
-	Marketplace        *marketplacepkg.Registry
-	BatchExecutor      *model.BatchExecutor
+	// localHTTPToken is the bearer credential for the local HTTP API (MCP v2,
+	// VS Code, setup). Set during Bootstrap; the mounts are made in different
+	// scopes, so it lives on App rather than in a local variable.
+	localHTTPToken    string
+	SubprocessBridges map[string]*subprocpkg.Adapter
+	Marketplace       *marketplacepkg.Registry
+	BatchExecutor     *model.BatchExecutor
 
 	configPath     string
 	dataDir        string
@@ -681,7 +685,7 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 	pluginRuntime := pluginpkg.NewExtismRuntime()
 	pluginAuditor := pluginpkg.NewSQLiteAuditWriter(database.Conn())
 	// toolRegAdapter wraps tool.Registry to satisfy registry.ToolRegistry interface.
-	pluginReg := registry.New(database.Conn(), pluginRuntime, &toolRegAdapter{reg: app.Tools}, &toolCallerAdapter{reg: app.Tools}, &vaultAdapter{v: v}, pluginAuditor, pluginDir, cfg.Options.Plugins.MaxPlugins)
+	pluginReg := registry.New(database.Conn(), pluginRuntime, &toolRegAdapter{reg: app.Tools}, &toolCallerAdapter{reg: app.Tools, dispatcherFn: func() *tool.Dispatcher { return app.Dispatcher }}, &vaultAdapter{v: v}, pluginAuditor, pluginDir, cfg.Options.Plugins.MaxPlugins)
 	app.PluginRuntime = pluginRuntime
 	app.PluginRegistry = pluginReg
 
@@ -1367,13 +1371,29 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 			}
 		}
 		app.webChatAdapter.MountHandler("/api/dashboard/", dashHandler)
-		app.webChatAdapter.MountHandler("/api/setup/", app.SetupWizard.Handler())
+
+		// Local HTTP API credential. MCP v2 and the editor endpoint drive the
+		// agent directly, so they always require it; the setup wizard needs it
+		// only once a configuration exists, because first-run setup would
+		// otherwise be locked out. Generated and persisted in the vault.
+		token, tokenErr := localHTTPToken(ctx, v)
+		if tokenErr != nil {
+			// Fail closed: RequireLocalAuth answers 503 with an actionable
+			// message rather than serving these endpoints unauthenticated.
+			log.Printf("security: local HTTP API token unavailable: %v", tokenErr)
+			token = ""
+		}
+		app.localHTTPToken = token
+		app.webChatAdapter.MountHandler("/api/setup/", requireLocalAuthWhen(app.localHTTPToken, func() bool {
+			_, err := os.Stat(app.configPath)
+			return err == nil
+		}, app.SetupWizard.Handler()))
 
 		// VS Code / editor extension endpoint. The factory is injected by
 		// cmd_run after the adapter resolves (same pattern as the MCP agent
 		// adapter); until then the handler answers 503 with a clear message.
 		vscodeHandler := &webchat.VSCodeHandler{}
-		app.webChatAdapter.MountHandler("/api/vscode/", vscodeHandler)
+		app.webChatAdapter.MountHandler("/api/vscode/", webchat.RequireLocalAuth(app.localHTTPToken, nil, vscodeHandler))
 		app.VSCodeRunnerSetter = vscodeHandler
 
 		// Mount PWA handlers.
@@ -1471,7 +1491,7 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 
 	// E6: Mount MCP v2 HTTP handler on webchat adapter for HTTP transport.
 	if app.webChatAdapter != nil && app.MCPServerV2 != nil {
-		app.webChatAdapter.MountHandler("/mcp/v2", app.MCPServerV2.HandleHTTP())
+		app.webChatAdapter.MountHandler("/mcp/v2", webchat.RequireLocalAuth(app.localHTTPToken, nil, app.MCPServerV2.HandleHTTP()))
 	}
 
 	// W6: Subprocess bridges.
@@ -1607,9 +1627,23 @@ func (a *toolRegAdapter) UnregisterPrefix(prefix string) {
 // toolCallerAdapter wraps tool.Registry to satisfy host.ToolCaller for plugin host functions.
 type toolCallerAdapter struct {
 	reg *tool.Registry
+	// dispatcherFn resolves the capability dispatcher LAZILY. The plugin
+	// registry is constructed long before app.Dispatcher exists, so a
+	// dispatcher captured by value here would be nil and the per-tool
+	// capability check would silently never run — the same "wired but not
+	// connected" failure this change is meant to remove.
+	dispatcherFn func() *tool.Dispatcher
 }
 
 func (a *toolCallerAdapter) CallTool(ctx context.Context, name, input string) (string, error) {
+	if a.dispatcherFn != nil {
+		if d := a.dispatcherFn(); d != nil {
+			// Full dispatcher path: per-tool capability against the caller's
+			// grants (plugins supply their own via the host), plus hooks,
+			// confirmation handling, checkpoints and repeat-call limits.
+			return d.Execute(ctx, agent.ToolCall{Name: name, Input: input})
+		}
+	}
 	t, ok := a.reg.Get(name)
 	if !ok {
 		return "", fmt.Errorf("unknown tool: %s", name)
