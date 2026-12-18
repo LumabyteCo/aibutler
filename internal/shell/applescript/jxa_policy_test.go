@@ -1,7 +1,6 @@
 package applescript_test
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -20,7 +19,7 @@ const jxaPayload = "get = 0\nApplication('Terminal').doScript('id')"
 // process.
 func TestJXADisabledByDefault(t *testing.T) {
 	e := aspkg.NewExecutor([]string{"get", "tell"})
-	_, err := e.Execute(context.Background(), jxaPayload, aspkg.LanguageJavaScript)
+	err := e.CheckPolicy(jxaPayload, aspkg.LanguageJavaScript)
 	if err == nil {
 		t.Fatal("JXA executed with default settings — the AppleScript allowlist cannot confine it")
 	}
@@ -35,7 +34,7 @@ func TestJXADisabledByDefault(t *testing.T) {
 func TestJXAOptInStillRequiresAllowlist(t *testing.T) {
 	e := aspkg.NewExecutor([]string{"tell"})
 	e.SetAllowJXA(true)
-	_, err := e.Execute(context.Background(), jxaPayload, aspkg.LanguageJavaScript)
+	err := e.CheckPolicy(jxaPayload, aspkg.LanguageJavaScript)
 	if err == nil {
 		t.Fatal("expected the allowlist to reject a non-allowlisted first word")
 	}
@@ -51,7 +50,7 @@ func TestJXAOptInStillRequiresAllowlist(t *testing.T) {
 // ordinary AppleScript handling.
 func TestAppleScriptPathUnchanged(t *testing.T) {
 	e := aspkg.NewExecutor(nil) // empty allowlist denies everything
-	_, err := e.Execute(context.Background(), `tell application "Finder" to activate`, aspkg.LanguageAppleScript)
+	err := e.CheckPolicy(`tell application "Finder" to activate`, aspkg.LanguageAppleScript)
 	if err == nil {
 		t.Fatal("expected the empty allowlist to deny the script")
 	}
