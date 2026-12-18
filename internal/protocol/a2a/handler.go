@@ -7,11 +7,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/LumabyteCo/aibutler/internal/jsonio"
 )
 
 // TaskRunner is the narrow interface for executing delegated tasks.
@@ -98,6 +99,13 @@ func (h *Handler) handleTask(w http.ResponseWriter, r *http.Request) {
 		if _, err := fmt.Sscanf(depthStr, "%d", &depth); err != nil {
 			depth = 0
 		}
+		// A negative depth is hostile input, not a valid hop count: it used
+		// to sail through the `depth > maxDepth` comparison below and let a
+		// caller delegate past the limit.
+		if depth < 0 {
+			http.Error(w, "Bad Request: X-Swarm-Depth must not be negative", http.StatusBadRequest)
+			return
+		}
 	}
 	depth++ // Increment for this hop.
 	if depth > maxDepth {
@@ -125,15 +133,14 @@ func (h *Handler) handleTask(w http.ResponseWriter, r *http.Request) {
 	// Extract trace ID from header (A2A v2 swarm tracing).
 	traceID := r.Header.Get("X-Swarm-Trace-ID")
 
-	// Parse request.
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1024*1024))
-	if err != nil {
-		http.Error(w, "Bad Request", http.StatusBadRequest)
-		return
-	}
-
+	// Parse request with a hard cap and a single-value requirement: a
+	// truncated valid prefix must not be accepted as the whole task.
 	var req TaskRequest
-	if err := json.Unmarshal(body, &req); err != nil {
+	if err := jsonio.Decode(r.Body, jsonio.DefaultRequestLimit, &req); err != nil {
+		if jsonio.IsTooLarge(err) {
+			http.Error(w, "Request Entity Too Large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "Bad Request: invalid task", http.StatusBadRequest)
 		return
 	}
@@ -174,8 +181,8 @@ func (h *Handler) handleTask(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Execute task with swarm context.
-	taskCtx := context.WithValue(r.Context(), swarmDepthKey{}, depth)
-	taskCtx = context.WithValue(taskCtx, swarmChainKey{}, newChain)
+	taskCtx := WithSwarmDepth(r.Context(), depth)
+	taskCtx = WithSwarmChain(taskCtx, newChain)
 	output, execErr := h.runner.RunTask(taskCtx, req.Task)
 
 	result := TaskResult{ID: req.ID}

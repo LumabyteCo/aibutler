@@ -1,7 +1,6 @@
 package dashboard
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 
@@ -53,7 +52,10 @@ func (d *Dashboard) handleProposalApprove(w http.ResponseWriter, r *http.Request
 	var req struct {
 		ID int64 `json:"id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == 0 {
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if req.ID == 0 {
 		writeError(w, http.StatusBadRequest, "id is required")
 		return
 	}
@@ -77,7 +79,10 @@ func (d *Dashboard) handleProposalReject(w http.ResponseWriter, r *http.Request)
 	var req struct {
 		ID int64 `json:"id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == 0 {
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if req.ID == 0 {
 		writeError(w, http.StatusBadRequest, "id is required")
 		return
 	}

@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/LumabyteCo/aibutler/internal/jsonio"
 )
 
 // AgentRunner runs one prompt through the agent pipeline and returns the
@@ -59,12 +60,11 @@ func (h *VSCodeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req vscodeRequest
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20)) // 1 MiB cap
-	if err != nil {
-		http.Error(w, "read body", http.StatusBadRequest)
-		return
-	}
-	if err := json.Unmarshal(body, &req); err != nil {
+	if err := jsonio.Decode(r.Body, jsonio.DefaultRequestLimit, &req); err != nil {
+		if jsonio.IsTooLarge(err) {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "invalid JSON", http.StatusBadRequest)
 		return
 	}
