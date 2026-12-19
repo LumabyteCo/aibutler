@@ -131,7 +131,7 @@ import (
 	"github.com/LumabyteCo/aibutler/internal/webchat/setup"
 )
 
-const Version = "0.7.1"
+const Version = "0.8.0"
 
 // App is the central application struct that wires all internal packages together.
 type App struct {

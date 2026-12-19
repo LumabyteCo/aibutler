@@ -1,5 +1,14 @@
 # AGENTS.md
 
+## Releases
+
+Follow [docs/RELEASING.md](docs/RELEASING.md) for every release. Treat
+README.md, SECURITY.md, CHANGELOG.md, and `website/` as a documentation truth
+pass against the code before tagging. Tags trigger a draft GoReleaser release,
+and the website deploys from `website/` in this repository.
+
+## A2A
+
 AI Butler supports the A2A v2 protocol for agent-to-agent communication.
 
 ## Agent Card
