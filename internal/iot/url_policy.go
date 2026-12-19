@@ -2,9 +2,10 @@ package iot
 
 import (
 	"fmt"
-	"net"
 	"net/url"
 	"strings"
+
+	"github.com/LumabyteCo/aibutler/internal/netutil"
 )
 
 // ValidateInstanceURL applies the scheme policy for the Home Assistant
@@ -39,9 +40,9 @@ func ValidateInstanceURL(raw string, allowInsecureHTTP bool) (warning string, er
 
 	host := u.Hostname()
 	switch {
-	case isLoopbackHost(host):
+	case netutil.IsLoopbackHost(host):
 		return "", nil
-	case isLANHost(host):
+	case netutil.IsLANHost(host):
 		return fmt.Sprintf(
 			"ha_url is plain http:// to %s — the long-lived token goes out unencrypted and responses can be tampered with by anyone on that network; prefer https:// or a TLS reverse proxy",
 			host), nil
@@ -53,30 +54,4 @@ func ValidateInstanceURL(raw string, allowInsecureHTTP bool) (warning string, er
 			"ha_url uses plain http:// to non-local host %q — refusing to send the long-lived token in cleartext. "+
 				"Use https://, or set configurations.iot.ha_allow_insecure_http: true to accept the risk", host)
 	}
-}
-
-// isLoopbackHost reports whether the host resolves only to this machine.
-func isLoopbackHost(host string) bool {
-	h := strings.ToLower(strings.Trim(host, "[]"))
-	if h == "localhost" || h == "::1" {
-		return true
-	}
-	ip := net.ParseIP(h)
-	return ip != nil && ip.IsLoopback()
-}
-
-// isLANHost reports whether the host is on a private/local network:
-// RFC1918, link-local, mDNS-style suffixes, or a single-label hostname (which
-// only resolves on the local network anyway).
-func isLANHost(host string) bool {
-	h := strings.ToLower(strings.Trim(host, "[]"))
-	for _, suffix := range []string{".local", ".lan", ".internal", ".home"} {
-		if strings.HasSuffix(h, suffix) {
-			return true
-		}
-	}
-	if ip := net.ParseIP(h); ip != nil {
-		return ip.IsPrivate() || ip.IsLinkLocalUnicast()
-	}
-	return !strings.Contains(h, ".")
 }

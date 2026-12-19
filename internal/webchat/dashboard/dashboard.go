@@ -474,8 +474,7 @@ func (d *Dashboard) handleRegistry(w http.ResponseWriter, r *http.Request) {
 			URL          string   `json:"url"`
 			Capabilities []string `json:"capabilities"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON")
+		if !decodeJSONBody(w, r, &body) {
 			return
 		}
 		if body.Name == "" || body.URL == "" {
@@ -532,8 +531,7 @@ func (d *Dashboard) handleAgentCard(w http.ResponseWriter, r *http.Request) {
 		// Limit request body to 1MB to prevent memory exhaustion from oversized payloads.
 		r.Body = http.MaxBytesReader(w, r.Body, 1024*1024)
 		var card AgentCardData
-		if err := json.NewDecoder(r.Body).Decode(&card); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON")
+		if !decodeJSONBody(w, r, &card) {
 			return
 		}
 		if err := d.saveAgentCard(ctx, &card); err != nil {

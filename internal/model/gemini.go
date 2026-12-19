@@ -5,13 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/LumabyteCo/aibutler/internal/agent"
+	"github.com/LumabyteCo/aibutler/internal/jsonio"
 )
 
 const geminiBaseURL = "https://generativelanguage.googleapis.com/v1beta/models"
@@ -245,7 +245,7 @@ func (g *GeminiAdapter) doRequest(ctx context.Context, apiURL string, body []byt
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := jsonio.ReadAll(resp.Body, jsonio.DefaultResponseLimit)
 	if err != nil {
 		return agent.Response{}, fmt.Errorf("gemini: read response: %w", err)
 	}

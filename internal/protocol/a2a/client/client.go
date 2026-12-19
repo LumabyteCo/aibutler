@@ -7,9 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"math/rand"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -70,8 +70,8 @@ func (c *Client) Discover(ctx context.Context, peerURL string) (*a2a.AgentCard, 
 
 // Delegate sends a synchronous task to a peer agent.
 func (c *Client) Delegate(ctx context.Context, peerURL, token, task string) (*a2a.TaskResult, error) {
-	if token != "" && !strings.HasPrefix(peerURL, "https://") {
-		log.Printf("WARNING: A2A delegation to %s uses unencrypted HTTP — bearer token may be intercepted", peerURL)
+	if err := validatePeerURL(peerURL, token != ""); err != nil {
+		return nil, err
 	}
 	url := strings.TrimRight(peerURL, "/") + "/a2a/tasks"
 
@@ -233,6 +233,19 @@ func (c *Client) doWithRetry(ctx context.Context, method, url, token string, bod
 		}
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		// Propagate the swarm context on every outbound call. The receiving
+		// handler increments depth and checks the chain for loops; without
+		// these headers every hop looked like depth zero and recursive
+		// delegation had no effective limit.
+		if depth := a2a.SwarmDepthFromContext(ctx); depth > 0 {
+			req.Header.Set("X-Swarm-Depth", strconv.Itoa(depth))
+		}
+		if chain := a2a.SwarmChainFromContext(ctx); chain != "" {
+			req.Header.Set("X-Swarm-Agent-Chain", chain)
+		}
+		if traceID := a2a.TraceIDFromContext(ctx); traceID != "" {
+			req.Header.Set("X-Swarm-Trace-ID", traceID)
 		}
 
 		resp, err := c.httpClient.Do(req)

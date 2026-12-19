@@ -277,8 +277,7 @@ func (d *Dashboard) handleConfigPut(w http.ResponseWriter, r *http.Request) {
 	// Limit request body to 1MB to prevent memory exhaustion from oversized payloads.
 	r.Body = http.MaxBytesReader(w, r.Body, 1024*1024)
 	var body map[string]interface{}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+	if !decodeJSONBody(w, r, &body) {
 		return
 	}
 
