@@ -11,7 +11,8 @@ Checked against **ClarifyPrompt MCP 1.18.0** plus the unreleased **Phase 5
 | Transport — stdio | yes (default) | yes (default) | ✅ |
 | Transport — Streamable HTTP | yes (`transport: http`, session id, SSE, protocol header) | yes (1.11+, hardened 1.17) | ✅ |
 | HTTP auth (bearer token) | `bearer_token_key` / `vault_headers` | `CLARIFYPROMPT_HTTP_TOKEN` (required off-loopback) | ✅ |
-| Protocol versions | 2024-11-05, 2025-03-26, 2025-06-18 | negotiates down to 2025-06-18 | ✅ (2025-11-25 not offered; ClarifyPrompt does not use MCP tasks) |
+| Protocol versions | 2024-11-05, 2025-03-26, 2025-06-18, **2025-11-25** (offered first) | negotiates 2025-06-18 | ✅ |
+| Tasks (2025-11-25, experimental) | task-augmented `tools/call` when the server advertises `tasks.requests.tools.call` and the tool requires it; polls `tasks/get` (honouring `pollInterval`), retrieves `tasks/result`, cancels on caller cancellation; `tasks/list`/`tasks/cancel` helpers | not used | ✅ |
 | Tools: dynamic discovery | `tools/list` at connect, forwards full input schema | 25 tools | ✅ |
 | Tools: pagination (`nextCursor`) | follows all pages | supported by SDK | ✅ |
 | Runtime tool changes (`notifications/tools/list_changed`) | refreshes + re-registers automatically | additive releases | ✅ |
@@ -22,7 +23,8 @@ Checked against **ClarifyPrompt MCP 1.18.0** plus the unreleased **Phase 5
 | Progress (`notifications/progress`) | wired, logged | `compose_prompt` stages | ✅ |
 | Cancellation (`notifications/cancelled`) | sent when the caller's context is cancelled | aborts in-flight compose | ✅ |
 | Long-running calls | per-server `call_timeout` (default 60s) | `compose_prompt` can run minutes on local models | ✅ set `call_timeout: 5m` |
-| Prompts (`prompts/list`) | not implemented | ClarifyPrompt registers none | — no impact |
+| Prompts | `mcp.prompts.list` / `mcp.prompts.get` tools, pagination, `notifications/prompts/list_changed` | registers none | ✅ |
+| HTTP GET SSE stream | opened after initialization for out-of-band notifications/requests; `Last-Event-ID` resumption; stops cleanly on 405 | supported | ✅ |
 | MCP Apps panel (`_meta.ui`) | ignored | optional panel | ✅ text + structured output unchanged |
 | A2A | A2A client/server exist separately | 1.12+ `CLARIFYPROMPT_TRANSPORT=a2a` | separate integration (not part of MCP config) |
 
@@ -146,10 +148,11 @@ restart; tools are then picked up automatically.
 
 ## Known gaps
 
-- Protocol version `2025-11-25` is not offered (ClarifyPrompt does not use
-  MCP tasks/extensions, so 2025-06-18 is sufficient).
-- `prompts/list` / `prompts/get` and `resources/subscribe` are not
-  implemented; ClarifyPrompt registers no prompts and does not need
-  subscriptions.
-- Server-initiated HTTP GET streams (notifications outside a tool call) are
-  not opened; POST SSE streams cover progress and responses used here.
+- **Server-side tasks:** AI Butler's *client* supports MCP tasks; Butler's
+  own MCP server (`aibutler mcp serve`) does not yet expose task-augmented
+  requests.
+- **`resources/subscribe`** and server-initiated sampling/roots are not
+  implemented. ClarifyPrompt does not need them.
+- Tasks are experimental in the 2025-11-25 spec, and task-augmented calls
+  are only issued when a tool requires it; servers that do not advertise
+  the capability are called normally.

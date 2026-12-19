@@ -36,6 +36,10 @@ func RegisterMCPTools(registry *tool.Registry, client *Client) {
 	registry.Register(&mcpResourcesListTool{client: client})
 	registry.Register(&mcpResourceTemplatesTool{client: client})
 	registry.Register(&mcpResourceReadTool{client: client})
+
+	// Prompt templates (prompts/list, prompts/get).
+	registry.Register(&mcpPromptsListTool{client: client})
+	registry.Register(&mcpPromptsGetTool{client: client})
 }
 
 // registerServerTools registers all tools from a single MCP server.
@@ -262,4 +266,111 @@ func (t *mcpResourceReadTool) Execute(ctx context.Context, input string) (string
 		return "[]", nil
 	}
 	return out, nil
+}
+
+// --- Prompt tools ---
+
+type mcpPromptsListTool struct{ client *Client }
+
+func (t *mcpPromptsListTool) Name() string { return "mcp.prompts.list" }
+func (t *mcpPromptsListTool) Description() string {
+	return "List the prompt templates an MCP server exposes (name, description, arguments)."
+}
+func (t *mcpPromptsListTool) Capability() string { return "mcp.call" }
+func (t *mcpPromptsListTool) Schema() string {
+	return `{"type":"object","properties":{"server":{"type":"string","description":"MCP server name"}},"required":["server"]}`
+}
+func (t *mcpPromptsListTool) Execute(ctx context.Context, input string) (string, error) {
+	var in mcpServerInput
+	if err := json.Unmarshal([]byte(input), &in); err != nil {
+		return "", fmt.Errorf("mcp.prompts.list: %w", err)
+	}
+	if in.Server == "" {
+		return "", fmt.Errorf("mcp.prompts.list: server is required")
+	}
+	res, err := t.client.ListPrompts(ctx, in.Server)
+	if err != nil {
+		if errors.Is(err, ErrRemote) && strings.Contains(strings.ToLower(err.Error()), "method") {
+			return "[]", nil
+		}
+		return "", fmt.Errorf("mcp.prompts.list: %w", err)
+	}
+	if res == nil {
+		res = []PromptInfo{}
+	}
+	out, _ := json.Marshal(res)
+	return string(out), nil
+}
+
+type mcpPromptsGetTool struct{ client *Client }
+
+func (t *mcpPromptsGetTool) Name() string { return "mcp.prompts.get" }
+func (t *mcpPromptsGetTool) Description() string {
+	return "Render an MCP prompt template by name with arguments (prompts/get)."
+}
+func (t *mcpPromptsGetTool) Capability() string { return "mcp.call" }
+func (t *mcpPromptsGetTool) Schema() string {
+	return `{"type":"object","properties":{"server":{"type":"string","description":"MCP server name"},"name":{"type":"string","description":"Prompt name"},"arguments":{"type":"object","additionalProperties":{"type":"string"},"description":"Prompt arguments"}},"required":["server","name"]}`
+}
+func (t *mcpPromptsGetTool) Execute(ctx context.Context, input string) (string, error) {
+	var in struct {
+		Server    string            `json:"server"`
+		Name      string            `json:"name"`
+		Arguments map[string]string `json:"arguments"`
+	}
+	if err := json.Unmarshal([]byte(input), &in); err != nil {
+		return "", fmt.Errorf("mcp.prompts.get: %w", err)
+	}
+	if in.Server == "" || in.Name == "" {
+		return "", fmt.Errorf("mcp.prompts.get: server and name are required")
+	}
+	res, err := t.client.GetPrompt(ctx, in.Server, in.Name, in.Arguments)
+	if err != nil {
+		return "", fmt.Errorf("mcp.prompts.get: %w", err)
+	}
+	var b strings.Builder
+	if res.Description != "" {
+		b.WriteString(res.Description)
+		b.WriteString("\n\n")
+	}
+	for _, m := range res.Messages {
+		text := renderPromptContent(m.Content)
+		if text == "" {
+			continue
+		}
+		fmt.Fprintf(&b, "[%s] %s\n", m.Role, text)
+	}
+	out := strings.TrimRight(b.String(), "\n")
+	if len(out) > maxResourceBytes {
+		out = out[:maxResourceBytes] + "\n[truncated: prompt exceeds 64 KiB]"
+	}
+	return out, nil
+}
+
+// renderPromptContent turns a prompt message content block into text the
+// model can read (text verbatim, resources inlined, binary as a placeholder).
+func renderPromptContent(c ContentBlock) string {
+	switch c.Type {
+	case "text":
+		return c.Text
+	case "resource":
+		if c.Resource == nil {
+			return ""
+		}
+		if c.Resource.Text != "" {
+			return c.Resource.Text
+		}
+		if c.Resource.Blob != "" {
+			return "[" + describeBinary("resource", c.Resource.MimeType, len(c.Resource.Blob)) + " " + c.Resource.URI + "]"
+		}
+	case "resource_link":
+		label := c.Name
+		if label == "" {
+			label = c.URI
+		}
+		return "[resource_link " + label + " " + c.URI + "]"
+	case "image", "audio":
+		return "[" + describeBinary(c.Type, c.MimeType, len(c.Data)) + "]"
+	}
+	return ""
 }

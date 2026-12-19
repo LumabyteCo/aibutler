@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,11 @@ type HTTPTransport struct {
 	protocolVersion string
 	closed          bool
 	handler         Handlers
+	lastEventID     string
+
+	streamOnce   sync.Once
+	streamCancel context.CancelFunc
+	streamWG     sync.WaitGroup
 }
 
 // NewHTTPTransport creates a Streamable HTTP transport for endpoint. headers
@@ -68,10 +74,195 @@ func (t *HTTPTransport) SetHandlers(h Handlers) {
 
 // SetProtocolVersion sets the MCP-Protocol-Version header sent on subsequent
 // requests. The client calls it after initialize negotiation.
+//
+// It also opens the optional server→client SSE stream (HTTP GET, Accept:
+// text/event-stream) once the session is established, so out-of-band
+// notifications and requests (tools/list_changed, task status, server-side
+// pings) arrive even when no POST stream is open. A server that answers 405
+// (or 4xx) simply does not offer one; that is not an error.
 func (t *HTTPTransport) SetProtocolVersion(v string) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	t.protocolVersion = v
+	t.mu.Unlock()
+	if v == "" {
+		return
+	}
+	t.streamOnce.Do(func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		t.mu.Lock()
+		t.streamCancel = cancel
+		t.mu.Unlock()
+		t.streamWG.Add(1)
+		go func() {
+			defer t.streamWG.Done()
+			t.eventStreamLoop(ctx)
+		}()
+	})
+}
+
+func (t *HTTPTransport) getLastEventID() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.lastEventID
+}
+
+func (t *HTTPTransport) setLastEventID(id string) {
+	if id == "" {
+		return
+	}
+	t.mu.Lock()
+	t.lastEventID = id
+	t.mu.Unlock()
+}
+
+// eventStreamLoop maintains the GET SSE stream, reconnecting with
+// Last-Event-ID and respecting the server's retry hint (2025-11-25 polling
+// semantics). It exits quietly when the server does not offer a stream.
+func (t *HTTPTransport) eventStreamLoop(ctx context.Context) {
+	backoff := time.Second
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		session, protocol, custom, closed := t.headers()
+		if closed {
+			return
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, t.endpoint, nil)
+		if err != nil {
+			return
+		}
+		req.Header.Set("Accept", "text/event-stream")
+		if session != "" {
+			req.Header.Set("Mcp-Session-Id", session)
+		}
+		if protocol != "" {
+			req.Header.Set("MCP-Protocol-Version", protocol)
+		}
+		if id := t.getLastEventID(); id != "" {
+			req.Header.Set("Last-Event-ID", id)
+		}
+		for k, v := range custom {
+			req.Header.Set(k, v)
+		}
+
+		resp, err := t.client.Do(req)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			if !httpSleepCtx(ctx, backoff) {
+				return
+			}
+			continue
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			// Stream open; read until the server closes it.
+		case http.StatusMethodNotAllowed, http.StatusNotFound, http.StatusUnauthorized,
+			http.StatusForbidden, http.StatusBadRequest:
+			resp.Body.Close()
+			return // no GET stream offered (normal for many servers)
+		default:
+			resp.Body.Close()
+			if !httpSleepCtx(ctx, backoff) {
+				return
+			}
+			continue
+		}
+
+		retry, _ := t.consumeEventStream(ctx, resp.Body)
+		resp.Body.Close()
+		if ctx.Err() != nil {
+			return
+		}
+		wait := retry
+		if wait <= 0 {
+			wait = backoff
+		}
+		if wait > 30*time.Second {
+			wait = 30 * time.Second
+		}
+		if !httpSleepCtx(ctx, wait) {
+			return
+		}
+	}
+}
+
+// consumeEventStream reads SSE events from the GET stream, dispatching
+// notifications and answering server→client requests. It returns the retry
+// hint (if any) and the last event id seen (for Last-Event-ID resumption).
+func (t *HTTPTransport) consumeEventStream(ctx context.Context, r io.Reader) (retry time.Duration, lastID string) {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+
+	var dataLines []string
+	eventID := ""
+	flush := func() {
+		if len(dataLines) == 0 {
+			return
+		}
+		payload := strings.Join(dataLines, "\n")
+		dataLines = dataLines[:0]
+		if payload == "[DONE]" {
+			return
+		}
+		trimmed := []byte(strings.TrimSpace(payload))
+		if len(trimmed) > 0 && trimmed[0] == '[' {
+			var batch []json.RawMessage
+			if err := json.Unmarshal(trimmed, &batch); err == nil {
+				for _, raw := range batch {
+					t.handleEnvelope(ctx, raw, -1)
+				}
+				if eventID != "" {
+					t.setLastEventID(eventID)
+					lastID = eventID
+				}
+				return
+			}
+		}
+		t.handleEnvelope(ctx, trimmed, -1)
+		if eventID != "" {
+			t.setLastEventID(eventID)
+			lastID = eventID
+		}
+	}
+
+	for scanner.Scan() {
+		if ctx.Err() != nil {
+			return retry, lastID
+		}
+		line := scanner.Text()
+		switch {
+		case line == "":
+			flush()
+		case strings.HasPrefix(line, ":"):
+			// comment / keep-alive
+		case strings.HasPrefix(line, "data:"):
+			v := strings.TrimPrefix(line, "data:")
+			v = strings.TrimPrefix(v, " ")
+			dataLines = append(dataLines, v)
+		case strings.HasPrefix(line, "id:"):
+			eventID = strings.TrimSpace(strings.TrimPrefix(line, "id:"))
+		case strings.HasPrefix(line, "retry:"):
+			if n, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "retry:"))); err == nil && n >= 0 {
+				retry = time.Duration(n) * time.Millisecond
+			}
+		}
+	}
+	flush()
+	return retry, lastID
+}
+
+func httpSleepCtx(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }
 
 func (t *HTTPTransport) getSession() string {
@@ -355,6 +546,8 @@ func (t *HTTPTransport) Close() error {
 	t.closed = true
 	session := t.sessionID
 	t.sessionID = ""
+	cancel := t.streamCancel
+	t.streamCancel = nil
 	custom := make(map[string]string, len(t.customHeaders))
 	for k, v := range t.customHeaders {
 		custom[k] = v
@@ -362,6 +555,10 @@ func (t *HTTPTransport) Close() error {
 	protocol := t.protocolVersion
 	t.mu.Unlock()
 
+	if cancel != nil {
+		cancel()
+		t.streamWG.Wait()
+	}
 	if session == "" {
 		return nil
 	}

@@ -59,9 +59,10 @@ type Client struct {
 	// hmu guards the peer-traffic hooks. It is deliberately separate from mu:
 	// hooks fire from transport goroutines and must not contend with an
 	// in-flight connect/call holding mu.
-	hmu      sync.RWMutex
-	elicit   ElicitationHandler
-	progress ProgressHandler
+	hmu          sync.RWMutex
+	elicit       ElicitationHandler
+	progress     ProgressHandler
+	notification NotificationHandler
 	// reRegister re-adds a server's tools to the registry after a reconnect.
 	// It is a callback rather than a ToolRegistry method to keep the mcp → tool
 	// import cycle broken.
@@ -110,6 +111,18 @@ func (c *Client) SetProgressHandler(h ProgressHandler) {
 	c.hmu.Lock()
 	defer c.hmu.Unlock()
 	c.progress = h
+}
+
+// NotificationHandler receives every server→client notification (method +
+// raw params), in addition to the built-in handling (progress, list_changed,
+// task status). Useful for diagnostics and tests.
+type NotificationHandler func(serverName, method string, params json.RawMessage)
+
+// SetNotificationHandler installs a general notification sink.
+func (c *Client) SetNotificationHandler(h NotificationHandler) {
+	c.hmu.Lock()
+	defer c.hmu.Unlock()
+	c.notification = h
 }
 
 // SetReRegisterHook installs the callback Reconnect uses to re-add a server's
@@ -178,6 +191,12 @@ func (c *Client) installHandlers(name string, t Transport) {
 			}
 		},
 		OnNotification: func(method string, params json.RawMessage) {
+			c.hmu.RLock()
+			nh := c.notification
+			c.hmu.RUnlock()
+			if nh != nil {
+				nh(name, method, params)
+			}
 			switch method {
 			case "notifications/progress":
 				var p ProgressParams
@@ -204,6 +223,13 @@ func (c *Client) installHandlers(name string, t Transport) {
 				}()
 			case "notifications/resources/list_changed":
 				log.Printf("mcp: %s reports resources/list_changed", name)
+			case "notifications/prompts/list_changed":
+				log.Printf("mcp: %s reports prompts/list_changed", name)
+			case "notifications/tasks/status":
+				var t Task
+				if json.Unmarshal(params, &t) == nil && t.TaskID != "" {
+					log.Printf("mcp: %s task %s → %s", name, t.TaskID, t.Status)
+				}
 			}
 		},
 	})
@@ -238,6 +264,12 @@ func (c *Client) connectLocked(ctx context.Context, name string, t Transport, cf
 				// elicitation/create. Advertising a capability we could not
 				// answer would leave servers waiting forever.
 				Elicitation: &EmptyCapability{},
+				// 2025-11-25 task operations this client supports. Servers
+				// gate task-augmented tools/call on their own capability.
+				Tasks: &TasksCapability{
+					List:   &EmptyCapability{},
+					Cancel: &EmptyCapability{},
+				},
 			},
 		},
 	})
@@ -560,6 +592,50 @@ func (c *Client) ListResourceTemplates(ctx context.Context, serverName string) (
 	return nil, fmt.Errorf("mcp: resources/templates/list pagination exceeded 100 pages")
 }
 
+// ListPrompts returns the prompt templates a server exposes (all pages).
+func (c *Client) ListPrompts(ctx context.Context, serverName string) ([]PromptInfo, error) {
+	var all []PromptInfo
+	cursor := ""
+	seen := map[string]bool{}
+	for page := 0; page < 100; page++ {
+		var params interface{}
+		if cursor != "" {
+			params = map[string]string{"cursor": cursor}
+		}
+		raw, err := c.request(ctx, serverName, "prompts/list", params)
+		if err != nil {
+			return nil, err
+		}
+		var out PromptListResult
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return nil, fmt.Errorf("mcp: parse prompts %s: %w", serverName, err)
+		}
+		all = append(all, out.Prompts...)
+		if out.NextCursor == "" {
+			return all, nil
+		}
+		if seen[out.NextCursor] {
+			return nil, fmt.Errorf("mcp: prompts/list pagination loop at cursor %q", out.NextCursor)
+		}
+		seen[out.NextCursor] = true
+		cursor = out.NextCursor
+	}
+	return nil, fmt.Errorf("mcp: prompts/list pagination exceeded 100 pages")
+}
+
+// GetPrompt renders a named prompt template with arguments (prompts/get).
+func (c *Client) GetPrompt(ctx context.Context, serverName, name string, args map[string]string) (*PromptGetResult, error) {
+	raw, err := c.request(ctx, serverName, "prompts/get", PromptGetParams{Name: name, Arguments: args})
+	if err != nil {
+		return nil, err
+	}
+	var out PromptGetResult
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("mcp: parse prompt %s: %w", serverName, err)
+	}
+	return &out, nil
+}
+
 // ReadResource fetches the contents of a resource by URI.
 func (c *Client) ReadResource(ctx context.Context, serverName, uri string) ([]EmbeddedResource, error) {
 	resp, err := c.request(ctx, serverName, "resources/read", ResourceReadParams{URI: uri})
@@ -635,6 +711,12 @@ func (c *Client) Call(ctx context.Context, serverName, toolName string, args jso
 		// The server answered; the connection is fine.
 		return nil, err
 	}
+	var taskErr *taskStartedError
+	if errors.As(err, &taskErr) {
+		// A task already ran (or was created) server-side; reconnecting and
+		// retrying tools/call would duplicate the work.
+		return nil, err
+	}
 
 	// The caller gave up (deadline or cancellation), which says nothing about
 	// the server's health. Tearing it down here would kill a working
@@ -682,6 +764,25 @@ func (c *Client) callOnce(ctx context.Context, serverName, toolName string, args
 		Meta:      &RequestMeta{ProgressToken: id},
 	}
 
+	// Task augmentation (MCP 2025-11-25): only when the server declares
+	// tasks.requests.tools.call and the tool marks taskSupport "required".
+	c.mu.RLock()
+	taskRequired := false
+	if conn.serverCaps.Tasks != nil && conn.serverCaps.Tasks.Requests != nil &&
+		conn.serverCaps.Tasks.Requests.Tools != nil && conn.serverCaps.Tasks.Requests.Tools.Call != nil {
+		for _, ti := range conn.tools {
+			if ti.Name == toolName && ti.Execution != nil && ti.Execution.TaskSupport == "required" {
+				taskRequired = true
+				break
+			}
+		}
+	}
+	c.mu.RUnlock()
+	if taskRequired {
+		ttl := int64(defaultTaskTTLms)
+		params.Task = &TaskParams{TTL: &ttl}
+	}
+
 	resp, err := conn.transport.Send(ctx, JSONRPCRequest{
 		JSONRPC: "2.0",
 		ID:      id,
@@ -704,12 +805,159 @@ func (c *Client) callOnce(ctx context.Context, serverName, toolName string, args
 		return nil, fmt.Errorf("mcp: call %s.%s: %s: %w", serverName, toolName, resp.Error.Message, ErrRemote)
 	}
 
+	// A task-augmented call answers with CreateTaskResult instead of the
+	// tool result. Await the task, then fetch its final result.
+	var created CreateTaskResult
+	if err := json.Unmarshal(resp.Result, &created); err == nil && created.Task.TaskID != "" {
+		return c.awaitTask(ctx, serverName, &created.Task)
+	}
+
 	var result ToolCallResult
 	if err := json.Unmarshal(resp.Result, &result); err != nil {
 		return nil, fmt.Errorf("mcp: parse result %s.%s: %w", serverName, toolName, err)
 	}
 
 	return &result, nil
+}
+
+// defaultTaskTTLms is the task lifetime we request for task-augmented calls
+// (10 minutes). Servers may override it.
+const defaultTaskTTLms = 10 * 60 * 1000
+
+// taskStartedError marks an error that happened after a task was created
+// server-side — Call must not reconnect + retry (that would duplicate work).
+type taskStartedError struct{ err error }
+
+func (e *taskStartedError) Error() string { return e.err.Error() }
+func (e *taskStartedError) Unwrap() error { return e.err }
+
+// awaitTask polls a task until it reaches a terminal status, then retrieves
+// its result. Respects the server's pollInterval; on caller cancellation it
+// sends tasks/cancel (best effort) so the server stops working.
+func (c *Client) awaitTask(ctx context.Context, serverName string, task *Task) (*ToolCallResult, error) {
+	for {
+		if ctx.Err() != nil {
+			cancelCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_, _ = c.CancelTask(cancelCtx, serverName, task.TaskID)
+			cancel()
+			return nil, ctx.Err()
+		}
+		switch task.Status {
+		case TaskStatusCompleted:
+			raw, err := c.GetTaskResult(ctx, serverName, task.TaskID)
+			if err != nil {
+				return nil, &taskStartedError{fmt.Errorf("mcp: task %s result: %w", task.TaskID, err)}
+			}
+			var result ToolCallResult
+			if err := json.Unmarshal(raw, &result); err != nil {
+				return nil, &taskStartedError{fmt.Errorf("mcp: parse task %s result: %w", task.TaskID, err)}
+			}
+			return &result, nil
+		case TaskStatusFailed:
+			return nil, &taskStartedError{fmt.Errorf("mcp: task %s failed: %s", task.TaskID, task.StatusMessage)}
+		case TaskStatusCancelled:
+			return nil, &taskStartedError{fmt.Errorf("mcp: task %s cancelled: %s", task.TaskID, task.StatusMessage)}
+		case TaskStatusInputRequired:
+			// tasks/result blocks until terminal and carries any server→client
+			// input requests (elicitation) on the stream; our handler answers.
+			raw, err := c.GetTaskResult(ctx, serverName, task.TaskID)
+			if err != nil {
+				if ctx.Err() != nil {
+					continue
+				}
+				return nil, &taskStartedError{fmt.Errorf("mcp: task %s result: %w", task.TaskID, err)}
+			}
+			var result ToolCallResult
+			if err := json.Unmarshal(raw, &result); err != nil {
+				return nil, &taskStartedError{fmt.Errorf("mcp: parse task %s result: %w", task.TaskID, err)}
+			}
+			return &result, nil
+		}
+
+		// working (or an unknown non-terminal status): wait pollInterval.
+		wait := time.Duration(task.PollInterval) * time.Millisecond
+		if wait < 100*time.Millisecond {
+			wait = 500 * time.Millisecond
+		}
+		if wait > 30*time.Second {
+			wait = 30 * time.Second
+		}
+		select {
+		case <-ctx.Done():
+			continue
+		case <-time.After(wait):
+		}
+		updated, err := c.GetTask(ctx, serverName, task.TaskID)
+		if err != nil {
+			if ctx.Err() != nil {
+				continue
+			}
+			return nil, &taskStartedError{fmt.Errorf("mcp: task %s poll: %w", task.TaskID, err)}
+		}
+		task = updated
+	}
+}
+
+// GetTask fetches the current state of a task (tasks/get).
+func (c *Client) GetTask(ctx context.Context, serverName, taskID string) (*Task, error) {
+	raw, err := c.request(ctx, serverName, "tasks/get", TaskIDParams{TaskID: taskID})
+	if err != nil {
+		return nil, err
+	}
+	var task Task
+	if err := json.Unmarshal(raw, &task); err != nil {
+		return nil, fmt.Errorf("mcp: parse task %s: %w", serverName, err)
+	}
+	return &task, nil
+}
+
+// GetTaskResult retrieves the final result of a task (tasks/result).
+func (c *Client) GetTaskResult(ctx context.Context, serverName, taskID string) (json.RawMessage, error) {
+	return c.request(ctx, serverName, "tasks/result", TaskIDParams{TaskID: taskID})
+}
+
+// CancelTask asks the server to cancel a task (tasks/cancel).
+func (c *Client) CancelTask(ctx context.Context, serverName, taskID string) (*Task, error) {
+	raw, err := c.request(ctx, serverName, "tasks/cancel", TaskIDParams{TaskID: taskID})
+	if err != nil {
+		return nil, err
+	}
+	var task Task
+	if err := json.Unmarshal(raw, &task); err != nil {
+		return nil, fmt.Errorf("mcp: parse task %s: %w", serverName, err)
+	}
+	return &task, nil
+}
+
+// ListTasks lists tasks known to a server (tasks/list), all pages.
+func (c *Client) ListTasks(ctx context.Context, serverName string) ([]Task, error) {
+	var all []Task
+	cursor := ""
+	seen := map[string]bool{}
+	for page := 0; page < 100; page++ {
+		var params interface{}
+		if cursor != "" {
+			params = map[string]string{"cursor": cursor}
+		}
+		raw, err := c.request(ctx, serverName, "tasks/list", params)
+		if err != nil {
+			return nil, err
+		}
+		var out TaskListResult
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return nil, fmt.Errorf("mcp: parse tasks %s: %w", serverName, err)
+		}
+		all = append(all, out.Tasks...)
+		if out.NextCursor == "" {
+			return all, nil
+		}
+		if seen[out.NextCursor] {
+			return nil, fmt.Errorf("mcp: tasks/list pagination loop at cursor %q", out.NextCursor)
+		}
+		seen[out.NextCursor] = true
+		cursor = out.NextCursor
+	}
+	return nil, fmt.Errorf("mcp: tasks/list pagination exceeded 100 pages")
 }
 
 func (c *Client) nextRequestID() int {
