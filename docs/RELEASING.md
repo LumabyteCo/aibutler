@@ -148,7 +148,7 @@ Optional but recommended when touching security-sensitive code:
    - every expected platform archive is present (Linux, macOS, Windows;
      amd64/arm64 plus the supported armv7/riscv64 targets);
    - `checksums.txt` is present;
-   - there is exactly one `*_sbom.cdx.json` per archive (CycloneDX content);
+   - there is exactly one `*_sbom.cdx.json` per archive, valid JSON with `bomFormat: CycloneDX` and the generator's actual `specVersion` (do not hard-code a spec version in docs without checking the artifact);
    - the release notes link to `CHANGELOG.md` and accurately describe the
      changes;
    - smoke-test a downloaded binary: `./aibutler version` reports the new
