@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -29,6 +30,7 @@ import (
 	"github.com/LumabyteCo/aibutler/internal/capability"
 	"github.com/LumabyteCo/aibutler/internal/channel"
 	"github.com/LumabyteCo/aibutler/internal/i18n"
+	"github.com/LumabyteCo/aibutler/internal/instance"
 	"github.com/LumabyteCo/aibutler/internal/mcp/watch"
 	"github.com/LumabyteCo/aibutler/internal/memory"
 	bankpkg "github.com/LumabyteCo/aibutler/internal/memory/bank"
@@ -57,6 +59,16 @@ import (
 // 5. Block until SIGINT/SIGTERM
 // 6. Graceful shutdown
 func CmdRun(app *App, _ []string, w io.Writer) error {
+	lock, err := instance.AcquireLock(app.dataDir)
+	if err != nil {
+		if errors.Is(err, instance.ErrAlreadyRunning) {
+			return fmt.Errorf("AI Butler is already running for %s — use `aibutler status` or `aibutler stop`", app.dataDir)
+		}
+		return err
+	}
+	defer lock.Release()
+	defer instance.RemoveState(app.dataDir)
+
 	fmt.Fprintf(w, "AI Butler v%s starting...\n", Version)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -221,14 +233,25 @@ func CmdRun(app *App, _ []string, w io.Writer) error {
 		stopTTL = swarmws.StartTTLEnforcer(ctx, app.SwarmWorkspace, time.Hour, ttlHours)
 	}
 
-	// Show WebChat URL if webchat is an active channel.
-	for _, ch := range app.Config.Settings.ActiveChannels {
-		if ch == "webchat" {
-			web := app.Config.Configurations.Web
-			fmt.Fprintf(w, "\nWebChat: http://%s:%d\n", web.BindAddress, web.Port)
-			fmt.Fprintf(w, "Dashboard: http://%s:%d/api/dashboard/stats\n", web.BindAddress, web.Port)
-			break
+	// Publish instance state and show the WebChat handoff URL. The actual
+	// bound port may differ from the configured port in auto-port mode.
+	if app.webChatAdapter != nil && app.webChatAdapter.Port() > 0 {
+		bind := app.Config.Configurations.Web.BindAddress
+		st := &instance.State{
+			Version:      Version,
+			InstanceID:   app.instanceID,
+			PID:          os.Getpid(),
+			Bind:         bind,
+			Port:         app.webChatAdapter.Port(),
+			URL:          instance.BaseURL(bind, app.webChatAdapter.Port()),
+			HandoffToken: app.handoffToken,
+			StartedAt:    time.Now().UTC(),
 		}
+		if err := instance.WriteState(app.dataDir, st); err != nil {
+			log.Printf("instance: write state: %v", err)
+		}
+		fmt.Fprintf(w, "\nWebChat: %s\n", instance.HandoffURL(st))
+		fmt.Fprintf(w, "Dashboard: %s/api/dashboard/stats\n", st.URL)
 	}
 
 	fmt.Fprintln(w, "\nReady. Press Ctrl+C to stop.")
