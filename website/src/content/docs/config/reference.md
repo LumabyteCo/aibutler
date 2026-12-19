@@ -3,7 +3,7 @@ title: Configuration Reference
 description: Field-by-field reference for config.yaml (Settings / Configurations / Options).
 ---
 
-This page is the reference for `config.yaml`, organized under the Three Enriches — `settings` (simple), `configurations` (power user), and `options` (developer). For the conceptual overview, see [The Three Enriches](/config/three-enriches/).
+This page is the reference for `config.yaml`, organized under the Three Tiers — `settings` (simple), `configurations` (power user), and `options` (developer). For the conceptual overview, see [The Three Tiers](/config/three-tiers/).
 
 The source of truth is `internal/config/config.go`. If anything on this page contradicts the Go types in that file, trust the Go types.
 
@@ -496,5 +496,5 @@ Prints the current effective configuration, grouped by tier. Use this to verify 
 
 ## Related
 
-- [The Three Enriches](/config/three-enriches/) — conceptual overview
+- [The Three Tiers](/config/three-tiers/) — conceptual overview
 - [BUTLER.md](/config/butler-md/) — project-level agent instructions

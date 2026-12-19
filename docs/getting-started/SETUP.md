@@ -51,7 +51,7 @@ settings:
 
 Restart AI Butler after editing.
 
-## The Three Enriches
+## The Three Tiers
 
 Configuration is split into three layers:
 

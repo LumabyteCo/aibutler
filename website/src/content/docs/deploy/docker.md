@@ -75,15 +75,16 @@ volumes:
 
 | Variable | Purpose |
 |---|---|
-| `AIBUTLER_CONFIG` | Path to config file (default `/data/config.yaml`) |
-| `AIBUTLER_DATA_DIR` | Override data directory (default `/data`) |
-| `AIBUTLER_ANTHROPIC_API_KEY` | Anthropic API key (can also use vault) |
-| `AIBUTLER_OPENAI_API_KEY` | OpenAI API key |
-| `AIBUTLER_OLLAMA_BASE_URL` | Ollama endpoint (e.g. `http://ollama:11434`) |
-| `AIBUTLER_WEBCHAT_PORT` | Web UI port (default 3377) |
-| `AIBUTLER_LOG_LEVEL` | `debug`, `info`, `warn`, `error` |
+| `AIBUTLER_DATA` | Data directory (default `~/.aibutler`; the image sets `/data`) |
+| `AIBUTLER_CONFIG` | Explicit config file path (default: `<data-dir>/config.yaml`) |
+| `AIBUTLER_ANTHROPIC_API_KEY` | Anthropic API key (env vault fallback) |
+| `AIBUTLER_OPENAI_API_KEY` | OpenAI API key (env vault fallback) |
+| `AIBUTLER_OPENAI_COMPAT_API_KEY` | Any OpenAI-compatible provider key (env vault fallback) |
 
-Any config-file value can also be set via environment with the prefix `AIBUTLER_` and underscore-separated path.
+Credentials can be set via env vars (the env vault reads any `AIBUTLER_*`
+variable as a credential) or stored encrypted with `aibutler vault set`.
+For all other settings — web port, model, channels — edit `config.yaml` in
+the data directory or mount one at `/data/config.yaml`.
 
 ## Image Tags
 

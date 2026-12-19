@@ -215,7 +215,7 @@ The schedule is now persisted in SQLite and survives restarts. You'll see it fir
 
 ### 4. Explore your files without leaving the chat
 
-AI Butler ships with the [filesystem MCP server](https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem) connected by default. That means the agent can read your actual workspace and answer real questions about what's there:
+AI Butler ships with **built-in file tools** (`file.list`, `file.read`, `file.search`) — no MCP server needed. The agent can read your actual workspace and answer real questions about what's there. (Want more filesystem reach via the official [filesystem MCP server](https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem)? Add it under `configurations.mcp.servers` — see [Integrate an MCP Server](/ecosystem/integrate-mcp/).)
 
 > **You:** Take a look at my Code directory at `/tmp/aibutler-demo` and tell me:
 >
@@ -224,7 +224,7 @@ AI Butler ships with the [filesystem MCP server](https://github.com/modelcontext
 >
 > Use your filesystem tools to actually look, don't guess.
 
-The agent calls `filesystem.list_directory`, reads real filesystem metadata, and builds a table of 10 actual folders with guessed purposes based on names and layouts:
+The agent calls `file.list` and `file.read`, reads real filesystem metadata, and builds a table of 10 actual folders with guessed purposes based on names and layouts:
 
 ![Agent listing the top 10 most recently modified folders in /tmp/aibutler-demo with real modification dates, best-guess descriptions for each, and a closing one-sentence summary inferring the user's current focus area from the folder names](/screenshots/getting-started/gs-04-explore-files.png)
 
