@@ -13,18 +13,20 @@ import (
 // answer with any version it supports, and the client must either accept it or
 // disconnect. Anything in this list is accepted.
 const (
+	ProtocolVersion20251125 = "2025-11-25" // adds experimental tasks, icons, URL elicitation
 	ProtocolVersion20250618 = "2025-06-18" // adds elicitation, structured output
 	ProtocolVersion20250326 = "2025-03-26"
 	ProtocolVersion20241105 = "2024-11-05"
 
-	// PreferredProtocolVersion is what we offer first. Elicitation and
-	// structured tool output are only available from 2025-03-26 / 2025-06-18,
-	// so offering the newest unlocks them where the server supports it.
-	PreferredProtocolVersion = ProtocolVersion20250618
+	// PreferredProtocolVersion is what we offer first. Offering the newest
+	// unlocks tasks (2025-11-25), elicitation and structured tool output
+	// where the server supports them; older servers negotiate down.
+	PreferredProtocolVersion = ProtocolVersion20251125
 )
 
 // SupportedProtocolVersions lists every version this client can speak.
 var SupportedProtocolVersions = []string{
+	ProtocolVersion20251125,
 	ProtocolVersion20250618,
 	ProtocolVersion20250326,
 	ProtocolVersion20241105,
@@ -159,6 +161,7 @@ type ClientCapabilities struct {
 	Elicitation  *EmptyCapability           `json:"elicitation,omitempty"`
 	Roots        *RootsCapability           `json:"roots,omitempty"`
 	Sampling     *EmptyCapability           `json:"sampling,omitempty"`
+	Tasks        *TasksCapability           `json:"tasks,omitempty"`
 	Experimental map[string]json.RawMessage `json:"experimental,omitempty"`
 }
 
@@ -177,6 +180,38 @@ type ServerCapabilities struct {
 	Prompts     *ListChangedCapability `json:"prompts,omitempty"`
 	Completions *EmptyCapability       `json:"completions,omitempty"`
 	Logging     *EmptyCapability       `json:"logging,omitempty"`
+	Tasks       *TasksCapability       `json:"tasks,omitempty"`
+}
+
+// TasksCapability is the 2025-11-25 tasks capability. On a server it says
+// which requests can be task-augmented (tools/call); on a client it says
+// which task operations the client supports.
+type TasksCapability struct {
+	List     *EmptyCapability `json:"list,omitempty"`
+	Cancel   *EmptyCapability `json:"cancel,omitempty"`
+	Requests *TasksRequests   `json:"requests,omitempty"`
+}
+
+// TasksRequests lists the request categories that support task augmentation.
+type TasksRequests struct {
+	Tools       *ToolsTaskRequests       `json:"tools,omitempty"`
+	Sampling    *SamplingTaskRequests    `json:"sampling,omitempty"`
+	Elicitation *ElicitationTaskRequests `json:"elicitation,omitempty"`
+}
+
+// ToolsTaskRequests marks tools/call as task-augmentable.
+type ToolsTaskRequests struct {
+	Call *EmptyCapability `json:"call,omitempty"`
+}
+
+// SamplingTaskRequests marks sampling/createMessage as task-augmentable.
+type SamplingTaskRequests struct {
+	CreateMessage *EmptyCapability `json:"createMessage,omitempty"`
+}
+
+// ElicitationTaskRequests marks elicitation/create as task-augmentable.
+type ElicitationTaskRequests struct {
+	Create *EmptyCapability `json:"create,omitempty"`
 }
 
 // ListChangedCapability is a capability that can emit list_changed notifications.
@@ -212,11 +247,21 @@ type ToolInfo struct {
 	InputSchema  json.RawMessage `json:"inputSchema"`
 	OutputSchema json.RawMessage `json:"outputSchema,omitempty"`
 	Annotations  json.RawMessage `json:"annotations,omitempty"`
+	// Execution carries task-augmentation support (2025-11-25): taskSupport
+	// is "required", "optional" or "forbidden" (absent = forbidden).
+	Execution *ToolExecution `json:"execution,omitempty"`
 }
 
-// ToolListResult is the response to tools/list.
+// ToolExecution is the `execution` object on a tool definition.
+type ToolExecution struct {
+	TaskSupport string `json:"taskSupport,omitempty"`
+}
+
+// ToolListResult is the response to tools/list. NextCursor is non-empty when
+// the server paginates; clients must request the next page with cursor.
 type ToolListResult struct {
-	Tools []ToolInfo `json:"tools"`
+	Tools      []ToolInfo `json:"tools"`
+	NextCursor string     `json:"nextCursor,omitempty"`
 }
 
 // RequestMeta carries per-request MCP metadata. A progressToken opts the call
@@ -230,6 +275,9 @@ type ToolCallParams struct {
 	Name      string          `json:"name"`
 	Arguments json.RawMessage `json:"arguments,omitempty"`
 	Meta      *RequestMeta    `json:"_meta,omitempty"`
+	// Task requests task-augmented execution (2025-11-25). The server answers
+	// with a CreateTaskResult instead of the tool result.
+	Task *TaskParams `json:"task,omitempty"`
 }
 
 // ToolCallResult is the response from tools/call.
@@ -455,7 +503,32 @@ type ResourceInfo struct {
 
 // ResourceListResult is the response to resources/list.
 type ResourceListResult struct {
-	Resources []ResourceInfo `json:"resources"`
+	Resources  []ResourceInfo `json:"resources"`
+	NextCursor string         `json:"nextCursor,omitempty"`
+}
+
+// ResourceTemplate describes a parameterized resource URI exposed by a server
+// (e.g. clarifyprompt://platforms/{category}/{id}). Clients instantiate the
+// template and then read the concrete URI.
+type ResourceTemplate struct {
+	URITemplate string `json:"uriTemplate"`
+	Name        string `json:"name"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	MimeType    string `json:"mimeType,omitempty"`
+}
+
+// ResourceTemplateListResult is the response to resources/templates/list.
+type ResourceTemplateListResult struct {
+	ResourceTemplates []ResourceTemplate `json:"resourceTemplates"`
+	NextCursor        string             `json:"nextCursor,omitempty"`
+}
+
+// CancelledParams is the payload of notifications/cancelled (client → server)
+// telling a server to stop work on an in-flight request.
+type CancelledParams struct {
+	RequestID int    `json:"requestId"`
+	Reason    string `json:"reason,omitempty"`
 }
 
 // ResourceReadParams is the request payload for resources/read.
@@ -466,4 +539,99 @@ type ResourceReadParams struct {
 // ResourceReadResult is the response to resources/read.
 type ResourceReadResult struct {
 	Contents []EmbeddedResource `json:"contents"`
+}
+
+// --- Tasks (MCP 2025-11-25, experimental) ---
+
+// Task statuses per the 2025-11-25 task lifecycle.
+const (
+	TaskStatusWorking       = "working"
+	TaskStatusInputRequired = "input_required"
+	TaskStatusCompleted     = "completed"
+	TaskStatusFailed        = "failed"
+	TaskStatusCancelled     = "cancelled"
+)
+
+// Task is the durable execution state returned by task-augmented requests.
+type Task struct {
+	TaskID        string `json:"taskId"`
+	Status        string `json:"status"`
+	StatusMessage string `json:"statusMessage,omitempty"`
+	CreatedAt     string `json:"createdAt"`
+	LastUpdatedAt string `json:"lastUpdatedAt"`
+	TTL           *int64 `json:"ttl,omitempty"` // null = unlimited
+	PollInterval  int64  `json:"pollInterval,omitempty"`
+}
+
+// Terminal reports whether the task reached completed/failed/cancelled.
+func (t Task) Terminal() bool {
+	switch t.Status {
+	case TaskStatusCompleted, TaskStatusFailed, TaskStatusCancelled:
+		return true
+	}
+	return false
+}
+
+// TaskParams is the requestor's task augmentation object.
+type TaskParams struct {
+	TTL *int64 `json:"ttl,omitempty"`
+}
+
+// CreateTaskResult is returned in place of the normal result when a request
+// is accepted as a task.
+type CreateTaskResult struct {
+	Task Task `json:"task"`
+}
+
+// TaskIDParams is the payload of tasks/get, tasks/result and tasks/cancel.
+type TaskIDParams struct {
+	TaskID string `json:"taskId"`
+}
+
+// TaskListResult is the response to tasks/list.
+type TaskListResult struct {
+	Tasks      []Task `json:"tasks"`
+	NextCursor string `json:"nextCursor,omitempty"`
+}
+
+// --- Prompts ---
+
+// PromptArgument describes one argument accepted by a prompt template.
+type PromptArgument struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Required    bool   `json:"required,omitempty"`
+}
+
+// PromptInfo describes a prompt templates a server exposes.
+type PromptInfo struct {
+	Name        string           `json:"name"`
+	Title       string           `json:"title,omitempty"`
+	Description string           `json:"description,omitempty"`
+	Arguments   []PromptArgument `json:"arguments,omitempty"`
+	Icons       json.RawMessage  `json:"icons,omitempty"`
+}
+
+// PromptListResult is the response to prompts/list.
+type PromptListResult struct {
+	Prompts    []PromptInfo `json:"prompts"`
+	NextCursor string       `json:"nextCursor,omitempty"`
+}
+
+// PromptGetParams is the request payload for prompts/get.
+type PromptGetParams struct {
+	Name      string            `json:"name"`
+	Arguments map[string]string `json:"arguments,omitempty"`
+}
+
+// PromptMessage is one message in a prompt result.
+type PromptMessage struct {
+	Role    string       `json:"role"`
+	Content ContentBlock `json:"content"`
+}
+
+// PromptGetResult is the response to prompts/get.
+type PromptGetResult struct {
+	Description string          `json:"description,omitempty"`
+	Messages    []PromptMessage `json:"messages"`
 }
