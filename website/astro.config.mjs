@@ -53,31 +53,31 @@ export default defineConfig({
       sidebar: [
         {
           label: 'Getting Started',
-          autogenerate: { directory: 'getting-started' },
+          items: [{ autogenerate: { directory: 'getting-started' } }],
         },
         {
           label: 'Channels',
-          autogenerate: { directory: 'channels' },
+          items: [{ autogenerate: { directory: 'channels' } }],
         },
         {
           label: 'Features',
-          autogenerate: { directory: 'features' },
+          items: [{ autogenerate: { directory: 'features' } }],
         },
         {
           label: 'Agent Ecosystem',
-          autogenerate: { directory: 'ecosystem' },
+          items: [{ autogenerate: { directory: 'ecosystem' } }],
         },
         {
           label: 'Security',
-          autogenerate: { directory: 'security' },
+          items: [{ autogenerate: { directory: 'security' } }],
         },
         {
           label: 'Deployment',
-          autogenerate: { directory: 'deploy' },
+          items: [{ autogenerate: { directory: 'deploy' } }],
         },
         {
           label: 'Configuration & CLI',
-          autogenerate: { directory: 'config' },
+          items: [{ autogenerate: { directory: 'config' } }],
         },
       ],
     }),
