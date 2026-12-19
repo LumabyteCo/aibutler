@@ -45,7 +45,7 @@ All values have sensible defaults. Only set what you want to change.
 | `configurations.web.port` | int | `3377` | WebChat port |
 | `configurations.web.bind_address` | string | `"localhost"` | WebChat bind address |
 | `configurations.web.max_upload_size_mb` | int64 | `20` | Max upload size (MB) |
-| `configurations.mcp.servers` | []object | `[]` | MCP server connections (name, command, args, env) |
+| `configurations.mcp.servers` | []object | `[]` | MCP server connections — see [MCP compatibility](../mcp/COMPATIBILITY.md). Fields: `name`, `command`/`args`/`env`/`vault_env` (stdio), `transport` (`stdio`\|`http`), `url`, `headers`, `vault_headers`, `bearer_token_key`, `call_timeout`, `repo` (upstream watch). |
 | `configurations.schedule.enabled` | bool | `true` | Enable scheduler |
 | `configurations.iot.adapter` | string | `"stub"` | IoT adapter: `stub`, `homeassistant` |
 | `configurations.voice.stt_provider` | string | `"whisper"` | STT provider |

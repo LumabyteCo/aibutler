@@ -26,6 +26,39 @@ func DefaultReliability() ReliabilityConfig {
 	}
 }
 
+// StaleCatchupWindow is how old a missed cron occurrence may be and still
+// run when the scheduler restarts. Older occurrences are recorded as
+// skipped so the schedule resumes at its next normal slot instead of
+// replaying months-old reminders on startup.
+const StaleCatchupWindow = time.Hour
+
+// staleMissed records a skipped run and reports true when a due occurrence
+// is older than StaleCatchupWindow. Recording the skipped run both keeps
+// the history truthful and advances the schedule past the stale slot.
+func (s *Scheduler) staleMissed(ctx context.Context, sched Schedule, due, now time.Time) bool {
+	if now.Sub(due) <= StaleCatchupWindow {
+		return false
+	}
+	dueStr := due.UTC().Format(time.RFC3339)
+	log.Printf("scheduler: skipping stale missed run for %s (due %s, older than %s)",
+		security.SanitizeLogValue(sched.Name), dueStr, StaleCatchupWindow)
+
+	run := &Run{ScheduleID: sched.ID, Status: "skipped", StartedAt: now}
+	if err := s.store.RecordRun(ctx, run); err != nil {
+		log.Printf("scheduler: record skipped stale run for %s: %v",
+			security.SanitizeLogValue(sched.Name), err)
+		return true
+	}
+	completed := now
+	run.CompletedAt = &completed
+	run.Error = fmt.Sprintf("stale missed run skipped (due %s)", dueStr)
+	if err := s.store.RecordRun(ctx, run); err != nil {
+		log.Printf("scheduler: finalize skipped stale run for %s: %v",
+			security.SanitizeLogValue(sched.Name), err)
+	}
+	return true
+}
+
 // RecoverMissed checks all enabled schedules for runs that were missed
 // (e.g., during downtime) and fires them. Returns the count of recovered runs.
 func (s *Scheduler) RecoverMissed(ctx context.Context) (int, error) {
@@ -65,8 +98,14 @@ func (s *Scheduler) RecoverMissed(ctx context.Context) (int, error) {
 
 		// Check if there was at least one scheduled time between last run and now.
 		nextDue := cron.Next(lastTime)
+		if nextDue.IsZero() {
+			continue
+		}
 		if nextDue.Before(now) {
-			// This run was missed. Execute it now.
+			if s.staleMissed(ctx, sched, nextDue, now) {
+				continue
+			}
+			// This run was missed recently. Execute it now.
 			run := &Run{
 				ScheduleID: sched.ID,
 				Status:     "running",
