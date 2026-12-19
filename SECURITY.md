@@ -114,7 +114,7 @@ All auth methods are implemented and pass unit tests. Real-world validation in p
 - **v0.8 hardening** — local HTTP API bearer authentication and origin checks; plugin tool calls routed through the capability dispatcher; Home Assistant entity-authorization invariant and 4 MiB response cap; shell argument guards and JXA default-deny; Home Assistant and A2A URL transport policies; bounded strict JSON decoding across local APIs and model clients; voice STT path-traversal, embedding-index, and Discord heartbeat fixes.
 - **`govulncheck` clean** — zero known CVEs in dependencies. CI runs `govulncheck` on every push and pull request, and weekly on a schedule; a failed weekly scan opens a tracking issue automatically.
 - **`go vet ./...` clean** — zero vet warnings.
-- **gosec v2** — 210 findings: 29 high-severity, all triaged as validated paths or benign conversions (evidence snapshot 2026-10-24). Full triage and the auditor hand-off live in [docs/security/AUDIT-READINESS.md](docs/security/AUDIT-READINESS.md).
+- **gosec v2** — 215 findings: 30 high-severity, all triaged as validated paths or benign conversions (evidence snapshot 2026-12-19). Full triage and the auditor hand-off live in [docs/security/AUDIT-READINESS.md](docs/security/AUDIT-READINESS.md).
 - **Integration tests** cover the full agent loop, capability enforcement, channel adapters, and auth flows.
 - **Release artifacts** carry per-archive CycloneDX SBOMs and SHA-256 checksums via the tag-driven draft release workflow.
 

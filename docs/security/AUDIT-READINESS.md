@@ -65,13 +65,13 @@ redaction) and [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) for dependencies.
 | `govulncheck ./...` (Go 1.27.5) | **0 vulnerabilities** |
 | `go vet ./...` | clean |
 | `go test ./... -race` | green (2,324 tests, 143 packages) |
-| gosec (v2, `./...`) | last full run 2026-10-24: 210 findings: 29 high, ~120 medium, ~60 low — re-run before audit hand-off |
-| gosec high-severity review | all 29 traced to validated paths or benign conversions — see triage below |
+| gosec (v2, `./...`) | 215 findings: 30 high, 92 medium, 93 low (2026-12-19) |
+| gosec high-severity review | all 30 traced to validated paths or benign conversions — see triage below |
 | CI | build matrix (darwin/linux/windows), race tests, integration, Tier 3/4 live Linux, govulncheck, docs-count guard, website build |
 | Release artifacts | per-archive CycloneDX 1.7 SBOMs + checksums; GoReleaser v2 via tag-triggered draft workflow |
 | Dependency policy | 12 direct dependencies; Dependabot + weekly govulncheck (failure opens an issue) |
 
-### gosec high-severity triage (snapshot 2026-10-24)
+### gosec high-severity triage (snapshot 2026-12-19)
 
 | Rule | Count | Assessment |
 |---|---|---|
@@ -81,11 +81,11 @@ redaction) and [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) for dependencies.
 | G118 (context.Background in goroutine) | 3 | Deliberate detached work (upload handler, scheduler init, background tool) that must outlive the request. |
 | G122 (filepath.Walk race) | 1 | Workspace walk; symlink traversal is constrained by the boundary check. Auditor should confirm. |
 
-Medium/low findings are dominated by G104 (unchecked errors), G204
-(subprocess arguments — inherent to the product), G304 (file paths from
-config), G301/G306 (file modes for user-edited files), and G705/G120
-(SSE/upload handlers with escaping and `MaxBytesReader` that gosec does
-not trace). Reproduce with:
+Medium/low findings (92 medium, 93 low) are dominated by G104 (unchecked
+errors), G204 (subprocess arguments — inherent to the product), G304 (file
+paths from config), G301/G306 (file modes for user-edited files), and
+G705/G120 (SSE/upload handlers with escaping and bounded decoders that gosec
+does not trace). Reproduce with:
 
 ```bash
 go install github.com/securego/gosec/v2/cmd/gosec@latest
