@@ -29,6 +29,7 @@ import (
 	"github.com/LumabyteCo/aibutler/internal/capability"
 	"github.com/LumabyteCo/aibutler/internal/channel"
 	"github.com/LumabyteCo/aibutler/internal/i18n"
+	"github.com/LumabyteCo/aibutler/internal/mcp/watch"
 	"github.com/LumabyteCo/aibutler/internal/memory"
 	bankpkg "github.com/LumabyteCo/aibutler/internal/memory/bank"
 	"github.com/LumabyteCo/aibutler/internal/memory/digest"
@@ -488,6 +489,61 @@ func resolveHandler(app *App, w io.Writer) channel.MessageHandler {
 			}
 			return nil
 		})
+
+		// MCP upstream watch: servers with a GitHub repo configured get a
+		// daily check for new commits/releases. On change the watcher
+		// refreshes tools, diffs the surface, and reports via webchat.
+		if app.MCPClient != nil {
+			var watched []config.MCPServerConfig
+			for _, srv := range app.Config.Configurations.MCP.Servers {
+				if strings.TrimSpace(srv.Repo) != "" {
+					watched = append(watched, srv)
+				}
+			}
+			if len(watched) > 0 {
+				watchStore := watch.NewStore(app.DB.Conn())
+				app.Scheduler.RegisterBuiltin("mcp.upstream_watch", func(ctx context.Context) (string, error) {
+					if app.Offline != nil && app.Offline.IsEnabled() {
+						return "offline mode: MCP upstream watch skipped", nil
+					}
+					token := ""
+					if app.Vault != nil {
+						if cred, err := app.Vault.Get(ctx, "github_token"); err == nil {
+							token = string(cred.Value)
+						}
+					}
+					runner := &watch.Runner{
+						Upstream: watch.NewGitHubUpstream(token),
+						Store:    watchStore,
+						Capture: func(ctx context.Context, server string, refresh bool) (watch.Surface, error) {
+							return watch.Capture(ctx, app.MCPClient, server, refresh)
+						},
+						Notify: func(ctx context.Context, text string) error {
+							return deliverWebchatNotice(ctx, app, text)
+						},
+					}
+					var summaries []string
+					for _, srv := range watched {
+						res, err := runner.Check(ctx, srv.Name, srv.Repo)
+						if err != nil {
+							summaries = append(summaries, fmt.Sprintf("%s: watch error: %v", srv.Name, err))
+							continue
+						}
+						if res.Summary != "" {
+							summaries = append(summaries, res.Summary)
+						}
+					}
+					if len(summaries) == 0 {
+						return "MCP upstream watch: no changes", nil
+					}
+					return strings.Join(summaries, "\n\n"), nil
+				})
+				if err := app.Scheduler.EnsureBuiltinSchedule(context.Background(), "mcp-upstream-watch", "0 9 * * *",
+					"mcp.upstream_watch", nil); err != nil {
+					log.Printf("mcp watch: ensure schedule: %v", err)
+				}
+			}
+		}
 
 		// Idle-time reflection (opt-in): a scheduled, deterministic
 		// maintenance pass — no model, no tools — that surfaces
@@ -1226,4 +1282,31 @@ func resolveLocalModelAdapter(app *App, localName string) agent.ModelAdapter {
 	adapter.SetTemperature(cfg.Options.Models.Temperature)
 	log.Printf("hybrid router: fast-intent routing enabled — %q on %s", localName, baseURL)
 	return adapter
+}
+
+// deliverWebchatNotice sends text to open webchat tabs, or queues it durably
+// when none are connected.
+func deliverWebchatNotice(ctx context.Context, app *App, text string) error {
+	queue := func() error {
+		if app.Notifications == nil {
+			return fmt.Errorf("webchat is offline and no notification store is available")
+		}
+		_, err := app.Notifications.Enqueue(ctx, "webchat", "", text)
+		return err
+	}
+	ch, ok := app.Channels.Get("webchat")
+	if !ok {
+		return queue()
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if broadcaster, ok := ch.(interface {
+		Broadcast(context.Context, channel.OutgoingMessage) error
+	}); ok {
+		if err := broadcaster.Broadcast(sendCtx, channel.OutgoingMessage{Text: text}); err != nil {
+			return queue()
+		}
+		return nil
+	}
+	return queue()
 }

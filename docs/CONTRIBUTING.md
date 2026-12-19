@@ -38,7 +38,7 @@ internal/
   capability/  Capability engine (permission model for agents)
   channel/     Channel abstraction and registry
   cli/         CLI app bootstrap, commands, version
-  config/      Three Enriches config system (Settings/Configurations/Options)
+  config/      Three Tiers config system (Settings/Configurations/Options)
   db/          SQLite database, schema, migrations, backup, integrity
   discord/     Discord channel adapter
   finance/     Finance tools

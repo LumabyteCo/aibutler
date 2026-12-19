@@ -212,7 +212,15 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		}
 
 		next := cron.Next(lastTime)
+		if next.IsZero() {
+			continue
+		}
 		if next.After(now) {
+			continue
+		}
+		// A missed run from long ago is skipped and recorded so the
+		// schedule resumes at its next normal slot.
+		if s.staleMissed(ctx, sched, next, now) {
 			continue
 		}
 

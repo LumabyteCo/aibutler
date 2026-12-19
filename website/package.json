@@ -1,0 +1,16 @@
+{
+  "name": "aibutler-website",
+  "type": "module",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.3",
+    "@vercel/analytics": "^2.0.1",
+    "astro": "^7.5.2",
+    "sharp": "^0.35.6"
+  }
+}

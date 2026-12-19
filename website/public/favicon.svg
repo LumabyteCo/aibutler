@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- AI Butler favicon: matches the in-app icon (internal/webchat/static/icon-*.png).
+       Brand palette: bg #1a1a2e, tile #16213e, accent #7c9cff, hat #f5f6fa. -->
+  <rect width="64" height="64" rx="0" ry="0" fill="#1a1a2e"/>
+  <!-- Inner rounded tile (same 1/8 inset as the PNG). -->
+  <rect x="8" y="8" width="48" height="48" rx="8" ry="8" fill="#16213e"/>
+  <!-- Top hat: crown -->
+  <rect x="19" y="20" width="26" height="20" fill="#f5f6fa"/>
+  <!-- Top hat: accent band -->
+  <rect x="19" y="36" width="26" height="3" fill="#7c9cff"/>
+  <!-- Top hat: brim -->
+  <rect x="13" y="39" width="38" height="3" fill="#f5f6fa"/>
+</svg>

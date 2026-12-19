@@ -58,7 +58,7 @@ aibutler auth status   # Check credential health
 
 The vault automatically selects a backend: OS keychain (preferred), age-encrypted files, or environment variables (CI/containers).
 
-## What is the Three Enriches?
+## What is the Three Tiers?
 
 AI Butler's configuration has three layers:
 

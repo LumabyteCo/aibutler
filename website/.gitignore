@@ -1,0 +1,46 @@
+# ==============================================================================
+# AI Butler Website — .gitignore
+# ==============================================================================
+
+# ---- Astro build artifacts ----
+dist/
+.astro/
+
+# ---- Node.js ----
+node_modules/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---- Environment ----
+.env
+.env.*
+!.env.example
+
+# ---- Vercel ----
+.vercel/
+.vercel.json.bak
+
+# ---- IDE ----
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# ---- OS junk ----
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# ---- Temporary ----
+*.tmp
+*.bak
+
+# Local-only archive of original screenshots that contained personal info.
+# These are kept on disk as a reference for re-shooting with a fictional
+# persona (see _personal_archive/RETAKE_GUIDE.md). Never tracked in git.
+_personal_archive/
