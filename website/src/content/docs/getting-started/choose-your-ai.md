@@ -9,7 +9,7 @@ description: AI Butler works with any LLM provider — cloud or local.
 |----------|--------|-------------|--------|
 | **Anthropic** | Claude Sonnet 4.6 (default), any Claude model | `vault set anthropic_api_key` | `ready` |
 | **Ollama** (local) | Llama 3, Mistral, Qwen, any local model | *(no key needed)* | `ready` |
-| **Ollama Cloud** | Hosted Ollama models (validated end-to-end with `glm-5.1`) | `vault set openai_compat_api_key` | `ready` |
+| **Ollama Cloud** | Hosted Ollama models (validated end-to-end with hosted models like `glm-5.3`) | `vault set openai_compat_api_key` | `ready` |
 | **OpenAI** | GPT-4o + Azure OpenAI | `vault set openai_api_key` | `beta` |
 | **Google** | Gemini 2.0 Flash | `vault set gemini_api_key` | `beta` |
 | **xAI** | Grok models | `vault set xai_api_key` | `beta` |
@@ -41,7 +41,7 @@ For **Ollama Cloud**, set the endpoint, pick a hosted model, and store your key:
 
 ```yaml
 settings:
-  model: glm-5.1              # any model hosted on Ollama Cloud
+  model: glm-5.3              # any model hosted on Ollama Cloud (check availability — hosted models rotate)
 
 configurations:
   models:

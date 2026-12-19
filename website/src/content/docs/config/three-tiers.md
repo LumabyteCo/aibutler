@@ -1,9 +1,9 @@
 ---
-title: The Three Enriches
+title: The Three Tiers
 description: How AI Butler organizes configuration for progressive disclosure — Settings, Configurations, and Options.
 ---
 
-AI Butler's YAML config isn't a flat bag of knobs. It's organized into **three tiers** with progressive disclosure: simple toggles at the top, power-user structure in the middle, developer tunables at the bottom. This pattern is called the **Three Enriches**.
+AI Butler's YAML config isn't a flat bag of knobs. It's organized into **three tiers** with progressive disclosure: simple toggles at the top, power-user structure in the middle, developer tunables at the bottom. This pattern is called the **Three Tiers** — every knob lives at exactly one level of disclosure, so the setup wizard can show only tier 1, the web form adds tier 2, and tier 3 stays in YAML.
 
 Every configurable parameter belongs to exactly one tier. This is what makes the setup wizard, web UI, and AI-assisted configuration possible without drowning new users in choices.
 
