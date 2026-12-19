@@ -43,6 +43,11 @@
       "source": "/config/three-enriches",
       "destination": "/config/three-tiers/",
       "permanent": true
+    },
+    {
+      "source": "/config/three-enriches/",
+      "destination": "/config/three-tiers/",
+      "permanent": true
     }
   ]
 }
