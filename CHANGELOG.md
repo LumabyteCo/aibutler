@@ -357,6 +357,10 @@ ships Tiers 0-2 in v0.2; Tier 3 (accessibility tree) and Tier 4
 
 Changes in `main` that haven't been released yet will be tracked here.
 
+### Changed
+
+- **Local models no longer look like a bill.** The header cost pill stays hidden until a paid cloud API model is actually used; the Home tile says "Runs locally / On-device — no API charges" for local-only usage; the Spending panel frames local-only tokens as what they *would have cost on a hosted API* (Claude Sonnet reference rates from the existing estimator, clearly labelled) while showing $0 locally, and marks each local model row "Local · no API charge". `/api/dashboard/costs` now groups by provider and returns per-entry `provider`, `local`, `cloud_equivalent_usd`, plus `totals` (`api_cost_usd`, `local_tokens`, `local_cloud_equivalent_usd`, `has_local`, `has_paid`).
+
 ---
 
 ## [0.8.0] — 2026-12-19 — Connected Agents: MCP 2025-11-25, ClarifyPrompt watch & offline voice

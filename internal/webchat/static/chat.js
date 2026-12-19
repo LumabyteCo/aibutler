@@ -303,13 +303,35 @@
     return d.innerHTML;
   }
 
+  function costTotals(data){
+    if(data&&data.totals)return data.totals;
+    const t={api_cost_usd:0,local_tokens:0,local_cloud_equivalent_usd:0,has_local:false,has_paid:false};
+    (data&&data.costs||[]).forEach(c=>{
+      const local=!!c.local || ["local","free-local","ollama","lmstudio","vllm","llamacpp","llama.cpp"].includes((c.provider||"").toLowerCase());
+      if(local){
+        t.has_local=true;
+        t.local_tokens+=(c.input_tokens||0)+(c.output_tokens||0);
+        t.local_cloud_equivalent_usd+=(c.cloud_equivalent_usd||0);
+      }else{
+        t.has_paid=true;
+        t.api_cost_usd+=(c.cost_usd||0);
+      }
+    });
+    return t;
+  }
+  function fmtCloudEquivalent(n){
+    if(!n||n<=0)return "";
+    if(n<0.005)return "less than $0.01";
+    return "~"+fmtUSD(n);
+  }
+
   function refreshBudget(){
     fetch("/api/dashboard/costs").then(r=>r.ok?r.json():null).then(data=>{
-      if(!data||!data.costs||data.costs.length===0){budgetPill.hidden=true;return}
-      let total=0;
-      data.costs.forEach(c=>{total+=(c.cost_usd||0)});
+      if(!data){budgetPill.hidden=true;return}
+      const t=costTotals(data);
+      if(!t.has_paid){budgetPill.hidden=true;return}
       budgetPill.hidden=false;
-      budgetPill.textContent=fmtUSD(total)+" used";
+      budgetPill.textContent=fmtUSD(t.api_cost_usd||0)+" API used";
     }).catch(()=>{budgetPill.hidden=true});
   }
 
@@ -325,9 +347,22 @@
     fetch("/api/dashboard/costs").then(r=>r.ok?r.json():null).then(data=>{
       const tileCost=document.getElementById("tile-cost");
       if(!tileCost)return;
-      if(!data||!data.costs){tileCost.textContent="$0.00";return}
-      let total=0;data.costs.forEach(c=>{total+=(c.cost_usd||0)});
-      tileCost.textContent=fmtUSD(total);
+      const label=document.getElementById("tile-cost-label");
+      const footer=document.getElementById("tile-cost-footer");
+      const t=costTotals(data);
+      if(t.has_paid){
+        if(label)label.textContent="API spending";
+        tileCost.textContent=fmtUSD(t.api_cost_usd||0);
+        if(footer)footer.textContent=t.has_local?"Cloud API usage — local models free":"Cloud API usage this period";
+      }else if(t.has_local){
+        if(label)label.textContent="Runs locally";
+        tileCost.textContent="On-device";
+        if(footer)footer.textContent="No API charges — your machine";
+      }else{
+        if(label)label.textContent="API spending";
+        tileCost.textContent="$0.00";
+        if(footer)footer.textContent="No API calls yet — local models are free";
+      }
     }).catch(()=>{});
     const tileApps=document.getElementById("tile-apps");
     if(tileApps)tileApps.textContent="1"; // webchat is always active — we're in it
@@ -503,32 +538,64 @@
       '</div>';
   }
 
-  // Spending panel — breakdown per model
+  // Spending panel — cloud API breakdown; local models are shown as free
   function loadSpendingData(){
     fetch("/api/dashboard/costs").then(r=>r.ok?r.json():null).then(data=>{
       const total=document.getElementById("spending-total");
       const bd=document.getElementById("spending-breakdown");
+      const sub=document.getElementById("spending-sub");
+      const bigLabel=document.getElementById("spending-total-label");
+      const localNote=document.getElementById("spending-local-note");
       if(!total||!bd)return;
-      if(!data||!data.costs||data.costs.length===0){
+      const costs=(data&&data.costs)||[];
+      const t=costTotals(data);
+      if(costs.length===0){
         total.textContent="$0.00";
-        bd.innerHTML='<div class="empty-state muted">No spending to report yet.</div>';
+        if(bigLabel)bigLabel.textContent="API spending — no calls yet";
+        if(sub)sub.textContent="Local models run on your machine at no API cost.";
+        if(localNote)localNote.hidden=true;
+        bd.innerHTML='<div class="empty-state muted">No API usage yet. Local models are free.</div>';
         return;
       }
-      let totalUSD=0;
-      data.costs.forEach(c=>{totalUSD+=(c.cost_usd||0)});
-      total.textContent=fmtUSD(totalUSD);
+      if(t.has_paid){
+        total.textContent=fmtUSD(t.api_cost_usd||0);
+        if(bigLabel)bigLabel.textContent=t.has_local?"spent on API calls — local usage is free":"spent on API calls this period";
+        if(sub)sub.textContent="Cloud API usage this period. Local models run on your machine at no API cost.";
+      }else if(t.local_cloud_equivalent_usd>0&&t.local_tokens>0){
+        total.textContent=fmtCloudEquivalent(t.local_cloud_equivalent_usd);
+        if(bigLabel)bigLabel.textContent="would have cost on a hosted API — you spent $0 locally";
+        if(sub)sub.textContent="You're running local models on your machine — no API charges.";
+      }else{
+        total.textContent="Local";
+        if(bigLabel)bigLabel.textContent="on-device inference — no hosted API charges";
+        if(sub)sub.textContent="You're running local models on your machine — no API charges.";
+      }
+      if(localNote){
+        if(t.has_local&&t.api_cost_usd>0&&t.local_cloud_equivalent_usd>0){
+          localNote.hidden=false;
+          localNote.textContent="Local models saved you about "+fmtCloudEquivalent(t.local_cloud_equivalent_usd)+" vs Claude Sonnet API rates.";
+        }else if(t.has_local&&t.local_cloud_equivalent_usd>0){
+          localNote.hidden=false;
+          localNote.textContent="Estimated at Claude Sonnet API rates; your actual cost is $0 because inference runs on your machine.";
+        }else{
+          localNote.hidden=true;
+        }
+      }
       bd.innerHTML="";
-      data.costs.forEach(c=>{
+      costs.forEach(c=>{
         const item=document.createElement("div");
         item.className="spending-item";
+        const local=!!c.local || ["local","free-local","ollama","lmstudio","vllm","llamacpp","llama.cpp"].includes((c.provider||"").toLowerCase());
         const tokens=(c.input_tokens||0)+(c.output_tokens||0);
         const niceTokens=tokens>1000?(tokens/1000).toFixed(1)+"k":tokens.toString();
+        const detail=niceTokens+" tokens"+(local&&c.cloud_equivalent_usd>0?" · ~"+fmtUSD(c.cloud_equivalent_usd)+" cloud equiv.":"");
+        const cost=local?"Local · no API charge":fmtUSD(c.cost_usd||0);
         item.innerHTML=
           '<div>'+
             '<div class="spending-item-name">'+escapeHtml(c.model||"Unknown model")+'</div>'+
-            '<div class="spending-item-detail">'+niceTokens+' tokens</div>'+
+            '<div class="spending-item-detail">'+detail+'</div>'+
           '</div>'+
-          '<div class="spending-item-cost">'+fmtUSD(c.cost_usd||0)+'</div>';
+          '<div class="spending-item-cost'+(local?' spending-item-local':'')+'">'+cost+'</div>';
         bd.appendChild(item);
       });
     }).catch(()=>{

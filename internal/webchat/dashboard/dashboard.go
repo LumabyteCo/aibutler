@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/LumabyteCo/aibutler/internal/memory"
+	modelpkg "github.com/LumabyteCo/aibutler/internal/model"
 	"github.com/LumabyteCo/aibutler/internal/skillsynth"
 )
 
@@ -273,6 +275,16 @@ func (d *Dashboard) handleAgents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{"delegations": delegations})
 }
 
+func isLocalCostProvider(provider string) bool {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "local", "free-local", "ollama", "lmstudio", "vllm", "llamacpp", "llama.cpp":
+		return true
+	}
+	return false
+}
+
+func roundCost(v float64) float64 { return math.Round(v*10000) / 10000 }
+
 func (d *Dashboard) handleCosts(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -281,8 +293,10 @@ func (d *Dashboard) handleCosts(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	rows, err := d.db.QueryContext(ctx,
-		`SELECT model, SUM(input_tokens), SUM(output_tokens), SUM(cost_usd)
-		 FROM token_usage GROUP BY model ORDER BY SUM(cost_usd) DESC`)
+		`SELECT model, COALESCE(provider, ''), SUM(input_tokens), SUM(output_tokens), SUM(cost_usd)
+		 FROM token_usage
+		 GROUP BY model, COALESCE(provider, '')
+		 ORDER BY SUM(cost_usd) DESC, model`)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -290,25 +304,52 @@ func (d *Dashboard) handleCosts(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 
 	type costEntry struct {
-		Model        string  `json:"model"`
-		InputTokens  int     `json:"input_tokens"`
-		OutputTokens int     `json:"output_tokens"`
-		CostUSD      float64 `json:"cost_usd"`
+		Model              string  `json:"model"`
+		Provider           string  `json:"provider"`
+		InputTokens        int     `json:"input_tokens"`
+		OutputTokens       int     `json:"output_tokens"`
+		CostUSD            float64 `json:"cost_usd"`
+		Local              bool    `json:"local"`
+		CloudEquivalentUSD float64 `json:"cloud_equivalent_usd,omitempty"`
+	}
+	type costTotals struct {
+		APICostUSD              float64 `json:"api_cost_usd"`
+		LocalTokens             int     `json:"local_tokens"`
+		LocalCloudEquivalentUSD float64 `json:"local_cloud_equivalent_usd"`
+		HasLocal                bool    `json:"has_local"`
+		HasPaid                 bool    `json:"has_paid"`
 	}
 
 	var entries []costEntry
+	var totals costTotals
 	for rows.Next() {
 		var e costEntry
-		if err := rows.Scan(&e.Model, &e.InputTokens, &e.OutputTokens, &e.CostUSD); err != nil {
+		if err := rows.Scan(&e.Model, &e.Provider, &e.InputTokens, &e.OutputTokens, &e.CostUSD); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
+		}
+		e.Local = isLocalCostProvider(e.Provider) || (strings.TrimSpace(e.Provider) == "" && e.CostUSD == 0)
+		if e.Local {
+			totals.HasLocal = true
+			tokens := e.InputTokens + e.OutputTokens
+			totals.LocalTokens += tokens
+			// Reference cloud estimate for local tokens (Claude Sonnet rates
+			// from internal/model's conservative pricing table). Purely
+			// informational — local inference costs $0 in API fees.
+			e.CloudEquivalentUSD = roundCost(modelpkg.EstimateCostPublic("anthropic", e.InputTokens, e.OutputTokens))
+			totals.LocalCloudEquivalentUSD += e.CloudEquivalentUSD
+		} else {
+			totals.HasPaid = true
+			totals.APICostUSD += e.CostUSD
 		}
 		entries = append(entries, e)
 	}
 	if entries == nil {
 		entries = []costEntry{}
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"costs": entries})
+	totals.LocalCloudEquivalentUSD = roundCost(totals.LocalCloudEquivalentUSD)
+	totals.APICostUSD = roundCost(totals.APICostUSD)
+	writeJSON(w, http.StatusOK, map[string]interface{}{"costs": entries, "totals": totals})
 }
 
 func (d *Dashboard) handleSwarmRuns(w http.ResponseWriter, r *http.Request) {
