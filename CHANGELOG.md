@@ -357,6 +357,10 @@ ships Tiers 0-2 in v0.2; Tier 3 (accessibility tree) and Tier 4
 
 Changes in `main` that haven't been released yet will be tracked here.
 
+### Added
+
+- **`aibutler up` foundation — port/instance/browser plumbing with secure local handoff.** New commands `aibutler up [--port auto|N] [--no-open]`, `status`, `stop`, and `doctor`: `up` starts a detached child if no healthy instance exists, binds the first free port starting at 3377 (bind-first, no probe/bind race), waits for instance-identity-verified health, prints and opens the browser handoff link. Adds single-instance lock + `0600` `instance.json` state in the data dir, `X-Aibutler-Instance` response identity, Host-header validation (DNS-rebinding guard), and a per-run `/auth/handoff` code exchanged for an `HttpOnly; SameSite=Strict` session cookie protecting WebChat/`/ws`/mounted dashboard/setup routes. `stop` only terminates a PID whose lock/identity matches. Design: [docs/cli/AIBUTLER-UP.md](docs/cli/AIBUTLER-UP.md).
+
 ---
 
 ## [0.8.0] — 2026-12-19 — Connected Agents: MCP 2025-11-25, ClarifyPrompt watch & offline voice

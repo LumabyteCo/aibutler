@@ -2,15 +2,19 @@ package webchat
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/LumabyteCo/aibutler/internal/channel"
+	"github.com/LumabyteCo/aibutler/internal/instance"
 	"github.com/LumabyteCo/aibutler/internal/media"
 	"nhooyr.io/websocket"
 )
@@ -24,6 +28,17 @@ type Config struct {
 	Pipeline       *media.Pipeline
 	ExtraHandlers  map[string]http.Handler // Additional route prefixes to mount (e.g., "/api/dashboard/" -> handler)
 	AllowedOrigins []string                // extra WebSocket origin host patterns (e.g. "localhost:5173") beyond same-host/loopback
+	// AutoPort binds the first free port at or above Port instead of failing
+	// when Port is busy. The actual port is available via Port().
+	AutoPort bool
+	// InstanceID identifies this process in the X-Aibutler-Instance response
+	// header (used by `aibutler up` to verify its health check reached the
+	// intended instance).
+	InstanceID string
+	// HandoffToken, when non-empty, enables local-session auth: clients
+	// exchange /auth/handoff?code=<token> for an HttpOnly SameSite=Strict
+	// cookie before accessing WebChat routes.
+	HandoffToken string
 }
 
 // DefaultConfig returns sensible defaults.
@@ -59,6 +74,11 @@ type Adapter struct {
 	history       HistoryStore      // optional; enables /api/history
 	notifications NotificationStore // optional; queued scheduled results
 	notifyMu      sync.Mutex        // serializes pending-notification delivery
+
+	port         int    // actual bound port after Start
+	instanceID   string // copied from cfg for header middleware
+	handoffToken string // copied from cfg
+	sessionToken string // per-run cookie value derived/generated at Start
 }
 
 // New creates a WebChat adapter.
@@ -83,6 +103,16 @@ func (a *Adapter) MountHandler(prefix string, h http.Handler) {
 // Start begins serving HTTP and WebSocket connections.
 func (a *Adapter) Start(_ context.Context, handler channel.MessageHandler) error {
 	a.handler = handler
+	a.instanceID = a.cfg.InstanceID
+	a.handoffToken = a.cfg.HandoffToken
+	a.sessionToken = ""
+	if a.handoffToken != "" {
+		tok, err := instance.NewToken()
+		if err != nil {
+			return fmt.Errorf("webchat: session token: %w", err)
+		}
+		a.sessionToken = tok
+	}
 
 	mux := http.NewServeMux()
 
@@ -98,6 +128,7 @@ func (a *Adapter) Start(_ context.Context, handler channel.MessageHandler) error
 	mux.HandleFunc("/ws", a.handleWebSocket)
 	mux.HandleFunc("/upload", a.handleUpload)
 	mux.HandleFunc("/api/history", a.handleHistory)
+	mux.HandleFunc("/auth/handoff", a.handleHandoff)
 
 	// Mount any extra handlers (e.g., dashboard, setup wizard, PWA).
 	// PWA manifest + service worker are mounted by cli/app.go via
@@ -109,22 +140,137 @@ func (a *Adapter) Start(_ context.Context, handler channel.MessageHandler) error
 		mux.Handle(prefix, h)
 	}
 
-	addr := fmt.Sprintf("%s:%d", a.cfg.BindAddress, a.cfg.Port)
+	var root http.Handler = mux
+	if a.handoffToken != "" {
+		root = a.requireLocalSession(root)
+	}
+	root = hostGuard(a.cfg.BindAddress, root)
+	if a.instanceID != "" {
+		root = withInstanceHeader(a.instanceID, root)
+	}
+
+	var (
+		ln  net.Listener
+		err error
+	)
+	if a.cfg.AutoPort {
+		ln, a.port, err = instance.ListenAuto(a.cfg.BindAddress, a.cfg.Port, instance.DefaultPortAttempts)
+	} else {
+		ln, a.port, err = instance.Listen(a.cfg.BindAddress, a.cfg.Port)
+	}
+	if err != nil {
+		return fmt.Errorf("webchat: listen on %s: %w", a.cfg.BindAddress, err)
+	}
+
 	a.server = &http.Server{
-		Addr:         addr,
-		Handler:      mux,
+		Addr:         ln.Addr().String(),
+		Handler:      root,
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 15 * time.Second,
 	}
 
 	go func() {
-		log.Printf("webchat: listening on %s", addr)
-		if err := a.server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Printf("webchat: listening on %s", ln.Addr().String())
+		if err := a.server.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Printf("webchat: server error: %v", err)
 		}
 	}()
 
 	return nil
+}
+
+// Port returns the actual bound port after a successful Start.
+func (a *Adapter) Port() int { return a.port }
+
+// handleHandoff exchanges the per-run handoff code for an HttpOnly session
+// cookie and redirects to the chat UI.
+func (a *Adapter) handleHandoff(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Cache-Control", "no-store")
+	if a.handoffToken == "" || a.sessionToken == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	code := r.URL.Query().Get("code")
+	if subtle.ConstantTimeCompare([]byte(code), []byte(a.handoffToken)) != 1 {
+		http.Error(w, "invalid handoff code", http.StatusUnauthorized)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     "aibutler_session",
+		Value:    a.sessionToken,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+		MaxAge:   86400,
+	})
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// requireLocalSession protects every route except /healthz (open health
+// check, identity-verified by the caller) and /auth/handoff (exchanges the
+// per-run code for the cookie).
+func (a *Adapter) requireLocalSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/healthz", "/auth/handoff":
+			next.ServeHTTP(w, r)
+			return
+		}
+		if c, err := r.Cookie("aibutler_session"); err == nil &&
+			subtle.ConstantTimeCompare([]byte(c.Value), []byte(a.sessionToken)) == 1 {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "unauthorized — open the handoff link printed by `aibutler up`", http.StatusUnauthorized)
+	})
+}
+
+func withInstanceHeader(id string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(instance.InstanceHeader, id)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// hostGuard rejects requests whose Host header is not localhost/loopback or
+// the configured loopback bind address. This blocks DNS-rebinding attacks
+// against the local WebChat listener. Non-loopback binds keep their existing
+// behaviour because they are intentionally reachable under arbitrary hosts.
+func hostGuard(bind string, next http.Handler) http.Handler {
+	if !isLoopbackBind(bind) {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := hostOnly(r.Host)
+		if host == "" || !isAllowedLoopbackHost(host, bind) {
+			http.Error(w, "misdirected request: invalid Host header", http.StatusMisdirectedRequest)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func hostOnly(hostport string) string {
+	h := strings.TrimSpace(hostport)
+	if hh, _, err := net.SplitHostPort(h); err == nil {
+		h = hh
+	}
+	return strings.ToLower(strings.Trim(h, "[]"))
+}
+
+func isAllowedLoopbackHost(host, bind string) bool {
+	switch host {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	b := strings.ToLower(strings.Trim(strings.TrimSpace(bind), "[]"))
+	return b != "" && host == b
 }
 
 // Stop gracefully shuts down the HTTP server.
