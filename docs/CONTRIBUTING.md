@@ -94,6 +94,12 @@ internal/
    - Any config changes or migration notes
 6. Address review feedback.
 
+## Releasing
+
+Maintainers follow [RELEASING.md](RELEASING.md) for every release: the
+documentation truth pass, verification gates, tag-triggered GoReleaser draft
+release, and post-release live-site verification.
+
 ## Reporting Security Vulnerabilities
 
 Report security issues privately -- do **not** open public issues for vulnerabilities. See [SECURITY.md](../SECURITY.md) for the project's security model and contact information.

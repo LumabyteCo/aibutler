@@ -1,12 +1,12 @@
 # Supply Chain Security
 
-**Date:** 2026-04-05
-**Scope:** Dependency management, build integrity, vulnerability scanning
+**Date:** 2026-12-19
+**Scope:** Dependency management, build integrity, vulnerability scanning, release artifacts
 
 ## Overview
 
-AI Butler follows supply chain security best practices to minimize risk
-from third-party dependencies and build infrastructure compromise.
+AI Butler follows supply chain security practices to minimize risk from
+third-party dependencies and build infrastructure compromise.
 
 ## Dependency Policy
 
@@ -14,33 +14,48 @@ from third-party dependencies and build infrastructure compromise.
 
 The project maintains a minimal dependency footprint:
 
-- **No CGO** — eliminates C library supply chain risk
-- **Go stdlib preferred** — cryptographic operations use `crypto/ecdsa`, `crypto/sha256`, etc.
-- **Vendored dependencies** — all dependencies are committed to `go.sum` with cryptographic hashes
+- **No CGO** — eliminates C library supply chain risk (SQLite is pure Go)
+- **Go stdlib preferred** — cryptographic operations use `crypto/ecdsa`,
+  `crypto/sha256`, etc., with `golang.org/x/crypto` where the stdlib has gaps
+- **Checksums pinned** — module versions are pinned in `go.mod` and verified
+  through the checksums in `go.sum`; no vendored source tree is committed
 - **Direct dependencies reviewed** — each new dependency requires justification
+- **README dependency count** — `scripts/check-doc-counts.sh` enforces that the
+  documented direct dependency count matches `go.mod`
 
 ### Current Direct Dependencies
 
-| Dependency | Purpose | Risk Level |
-|-----------|---------|------------|
-| `filippo.io/age` | Encryption | Low (well-audited) |
-| `github.com/ncruces/go-sqlite3` | Database (pure Go) | Low (no CGO) |
-| `github.com/extism/go-sdk` | WASM plugin runtime | Medium (complex) |
-| `golang.org/x/crypto` | Cryptographic primitives | Low (Go team) |
-| `nhooyr.io/websocket` | WebSocket support | Low |
-| `gopkg.in/yaml.v3` | YAML config parsing | Low |
-| `mvdan.cc/sh/v3` | Shell parsing | Low |
+| Dependency | Version | Purpose | Risk Level |
+|-----------|---------|---------|------------|
+| `filippo.io/age` | v1.4.0 | Encryption (vault, remote backups) | Low (well-audited) |
+| `github.com/chromedp/chromedp` | v0.24.8 | Browser automation | Medium (drives Chromium) |
+| `github.com/extism/go-sdk` | v1.7.1 | WASM plugin runtime | Medium (complex) |
+| `github.com/godbus/dbus/v5` | v5.2.4 | Linux D-Bus integration | Low |
+| `github.com/ncruces/go-sqlite3` | v0.39.0 | Database (pure Go) | Low (no CGO) |
+| `github.com/pelletier/go-toml/v2` | v2.4.3 | TOML config parsing | Low |
+| `github.com/zalando/go-keyring` | v0.2.8 | OS keyring access | Low |
+| `golang.org/x/crypto` | v0.61.0 | Cryptographic primitives | Low (Go team) |
+| `golang.org/x/text` | v0.45.0 | Text encoding and language support | Low (Go team) |
+| `gopkg.in/yaml.v3` | v3.0.1 | YAML config parsing | Low |
+| `mvdan.cc/sh/v3` | v3.15.0 | Shell parsing | Low |
+| `nhooyr.io/websocket` | v1.8.17 | WebSocket support | Low |
+
+Update this table whenever a direct dependency changes.
 
 ## Automated Scanning
 
-### GitHub Actions Workflow
+### GitHub Actions
 
-The `.github/workflows/security.yml` workflow runs:
-
-1. **`govulncheck`** — checks for known vulnerabilities in dependencies
-2. **`go vet`** — static analysis for common issues
-3. **Dependency review** — flags new dependencies in PRs
-4. **Build verification** — ensures reproducible builds
+- **`.github/workflows/security.yml`**
+  - **`govulncheck ./...`** on every push and pull request, plus weekly on a
+    schedule (Mondays 06:00 UTC) to catch newly disclosed CVEs
+  - **Weekly failure alert** — a failed scheduled scan opens or updates a
+    tracking issue automatically
+  - **Dependency Review** on pull requests (fails on high severity) to flag
+    vulnerable dependencies before merge
+- **`.github/workflows/ci.yml`**
+  - `gofmt` check, `go vet`, docs-count guard, race-enabled test suite,
+    cross-platform builds, and website build
 
 ### Running Locally
 
@@ -48,7 +63,7 @@ The `.github/workflows/security.yml` workflow runs:
 # Install govulncheck
 go install golang.org/x/vuln/cmd/govulncheck@latest
 
-# Scan for vulnerabilities
+# Scan for vulnerabilities (must report 0)
 govulncheck ./...
 
 # Verify dependency checksums
@@ -62,14 +77,20 @@ go mod tidy -diff
 
 ### Reproducible Builds
 
-- All builds use pinned Go versions (specified in `go.mod`)
+- All builds use the Go toolchain pinned in `go.mod`
+- `CGO_ENABLED=0` for every release target
 - No build-time code generation that varies between environments
 - CI builds match local builds
 
 ### Binary Verification
 
-- Release binaries include version information via `-ldflags`
-- SHA-256 checksums published alongside releases
+- Release binaries include version information via
+  `-ldflags -X github.com/LumabyteCo/aibutler/internal/cli.Version={{.Version}}`
+- SHA-256 checksums are published alongside releases (`checksums.txt`)
+- Release archives are built by `.github/workflows/release.yml` (GoReleaser
+  v2) on `v*` tags; `workflow_dispatch` can re-run an existing tag (for
+  example after a transient runner failure)
+- Releases are created as **drafts** for asset/SBOM review before publishing
 
 ## Incident Response
 
@@ -77,15 +98,25 @@ If a dependency vulnerability is discovered:
 
 1. Check if the vulnerable code path is reachable (`govulncheck`)
 2. If reachable, update the dependency immediately
-3. If not reachable, schedule update for next release
+3. If not reachable, schedule the update for the next release
 4. Document the vulnerability and resolution in CHANGELOG
 
 ## SBOM
 
-A Software Bill of Materials can be generated from `go.mod`:
+Each release archive ships with a CycloneDX 1.7 JSON SBOM
+(`aibutler_<version>_<os>_<arch>_sbom.cdx.json`) generated by syft during the
+release workflow, alongside SHA-256 checksums.
+
+For a quick local inventory of a built binary:
 
 ```bash
 go version -m ./aibutler
 ```
 
 This lists all compiled-in dependencies with their exact versions.
+
+## Planned hardening
+
+- **SLSA Level 3 provenance** on all release binaries
+- **cosign-signed binaries** with transparency-log entries
+- **Reproducible-build attestations** for release artifacts

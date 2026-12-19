@@ -22,7 +22,7 @@ The coding agent is a specialist personality with focused file-editing, shell, a
 | `file.edit` | Replace a string (exact match) |
 | `file.list` | List a directory, optionally by glob pattern |
 | `file.search` | Recursive content search |
-| `shell.exec` | Run a shell command in the workspace sandbox |
+| `shell.exec` | Run an allowlisted shell command in the workspace |
 | `git.status` | Repository status |
 | `git.diff` | Staged and unstaged changes |
 | `git.commit` | Stage files and create a commit |
@@ -32,18 +32,23 @@ The coding agent is a specialist personality with focused file-editing, shell, a
 
 All tools are capability-gated — even if the agent tries to call one, the capability engine checks whether the current channel and session have the corresponding grant.
 
-## Workspace Sandbox
+## Shell Policy
 
-`shell.exec` runs inside a workspace sandbox. On Linux this uses `unshare` namespaces; on macOS it uses `sandbox-exec`. Commands cannot escape the workspace unless the sandbox is in `allow-list` mode and the target path is explicitly allowed:
+`shell.exec` uses a first-command allowlist with argument guards on an in-process POSIX interpreter. Shell metacharacters are rejected, `find -exec`/`-delete` and redirections are refused, and `env` is excluded from the defaults. This is **not an OS sandbox** — the `unshare`/`sandbox-exec` wrappers exist in the tree but are not wired into `shell.exec`, so treat any shell grant as user-level access and prefer the read-only defaults:
 
 ```yaml
 configurations:
-  sandbox:
-    mode: workspace-only    # off | workspace-only | allow-list
-    allow_paths:
-      - /home/me/projects
-      - /tmp
+  security:
+    shell:
+      mode: allowlist
+      allowed:
+        - ls
+        - cat
+        - grep
+        - find
 ```
+
+File tools (`file.read`, `file.write`, `file.edit`, `file.list`, `file.search`) enforce the workspace boundary on every path and block symlink traversal outside it.
 
 ## BUTLER.md — Project Instructions
 

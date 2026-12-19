@@ -126,6 +126,16 @@ For the full technical reference (project layout, code style, PR process, integr
 
 ---
 
+## Releasing
+
+Maintainers cut releases from `main` using the checklist in
+[docs/RELEASING.md](docs/RELEASING.md). Every release is a documentation
+truth pass, a full verification run, and a tag-triggered GoReleaser draft
+release — follow that guide before tagging or changing the website
+deployment.
+
+---
+
 ## Code of conduct
 
 Be kind. Assume good faith. No harassment, no slurs, no personal attacks. Debate ideas, not people. We reserve the right to remove comments or ban contributors that violate this.

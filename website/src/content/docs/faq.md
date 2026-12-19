@@ -91,9 +91,9 @@ AI Butler is built with a security-first architecture:
 - **OIDC SSO, FIDO2/WebAuthn, and TOTP 2FA** (beta)
 - **SSRF protection** blocks private/internal IP ranges
 - **WASM plugin sandbox** (Extism) — plugins can't touch filesystem or network without declared grants
-- **Shell command allowlisting** with Linux `unshare` and macOS `sandbox-exec` isolation
-- **Webhook signature verification** on every incoming channel message
-- **Rate limiting** on all external-facing endpoints
+- **Shell command allowlisting** with argument guards on an in-process POSIX interpreter (policy-level, not an OS sandbox; `unshare`/`sandbox-exec` wrappers are not wired into `shell.exec`)
+- **Webhook signature verification** for the custom webhook (HMAC-SHA256/bearer) with provider verifiers for Telegram secret tokens, Slack HMAC-SHA256, and Discord Ed25519
+- **Rate limiting** on authentication and A2A endpoints, plus per-capability sliding-window limits
 - **Zero known CVEs** — `govulncheck` verified clean
 
 An **external third-party audit** is planned for v1.0. Until then, all our audit passes are internal — we're transparent about that.

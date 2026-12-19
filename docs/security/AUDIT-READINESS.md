@@ -43,10 +43,13 @@ redaction) and [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) for dependencies.
 
 | Control | Where |
 |---|---|
-| Per-tool capability grants, deny-by-default | `internal/capability/` |
+| Per-tool capability grants, deny-by-default; plugin calls routed through dispatcher | `internal/capability/`, `internal/plugin/` |
 | Tier-3 safety PIN (bcrypt, vault) + confirmation | `internal/iot/pin.go` |
-| Shell allowlist + parser (no `;`, `&&`, `|`, substitution) | `internal/shell/` |
+| Local HTTP API bearer auth, JSON content-type, origin checks | `internal/webchat/httpauth.go`, `internal/cli/` |
+| Bounded strict JSON decoding (1 MiB request / 16 MiB response caps) | `internal/jsonio/` |
+| Shell allowlist + parser (no `;`, `&&`, `|`, substitution; argument guards; JXA default-deny) | `internal/shell/` |
 | SSRF guard / offline mode | `internal/security/`, `internal/offline/` |
+| Shared loopback/LAN host policy (HA URL and A2A peer transport) | `internal/netutil/`, `internal/iot/url_policy.go`, `internal/protocol/a2a/client/peer_url.go` |
 | Secret redaction in prompts, logs, audit | `internal/audit/redactor.go` |
 | Tamper-evident audit trail | `internal/audit/`, `actions` |
 | Vault: OS keyring or encrypted file | `internal/vault/` |
@@ -55,20 +58,20 @@ redaction) and [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) for dependencies.
 | Archive zip-slip + zip-bomb checks | `internal/media/archive/` |
 | Dependency scanning (govulncheck) | CI `security.yml` |
 
-## 4. Evidence snapshot — 2026-10-24
+## 4. Evidence snapshot — 2026-12-19
 
 | Check | Result |
 |---|---|
-| `govulncheck ./...` (Go 1.27.3) | **0 vulnerabilities** |
+| `govulncheck ./...` (Go 1.27.5) | **0 vulnerabilities** |
 | `go vet ./...` | clean |
-| `go test ./... -race` | green (2,262 tests, 149 packages) |
-| gosec (v2, `./...`) | 210 findings: 29 high, ~120 medium, ~60 low |
-| gosec high-severity review | all 29 traced to validated paths or benign conversions — see triage below |
-| CI | build matrix (darwin/linux/windows), race tests, integration, Tier 3/4 live Linux, govulncheck |
-| Release artifacts | per-archive CycloneDX 1.7 SBOMs + checksums; goreleaser v2 |
+| `go test ./... -race` | green (2,324 tests, 143 packages) |
+| gosec (v2, `./...`) | 215 findings: 30 high, 92 medium, 93 low (2026-12-19) |
+| gosec high-severity review | all 30 traced to validated paths or benign conversions — see triage below |
+| CI | build matrix (darwin/linux/windows), race tests, integration, Tier 3/4 live Linux, govulncheck, docs-count guard, website build |
+| Release artifacts | per-archive CycloneDX 1.7 SBOMs + checksums; GoReleaser v2 via tag-triggered draft workflow |
 | Dependency policy | 12 direct dependencies; Dependabot + weekly govulncheck (failure opens an issue) |
 
-### gosec high-severity triage
+### gosec high-severity triage (snapshot 2026-12-19)
 
 | Rule | Count | Assessment |
 |---|---|---|
@@ -78,11 +81,11 @@ redaction) and [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) for dependencies.
 | G118 (context.Background in goroutine) | 3 | Deliberate detached work (upload handler, scheduler init, background tool) that must outlive the request. |
 | G122 (filepath.Walk race) | 1 | Workspace walk; symlink traversal is constrained by the boundary check. Auditor should confirm. |
 
-Medium/low findings are dominated by G104 (unchecked errors), G204
-(subprocess arguments — inherent to the product), G304 (file paths from
-config), G301/G306 (file modes for user-edited files), and G705/G120
-(SSE/upload handlers with escaping and `MaxBytesReader` that gosec does
-not trace). Reproduce with:
+Medium/low findings (92 medium, 93 low) are dominated by G104 (unchecked
+errors), G204 (subprocess arguments — inherent to the product), G304 (file
+paths from config), G301/G306 (file modes for user-edited files), and
+G705/G120 (SSE/upload handlers with escaping and bounded decoders that gosec
+does not trace). Reproduce with:
 
 ```bash
 go install github.com/securego/gosec/v2/cmd/gosec@latest
@@ -100,6 +103,12 @@ gosec -fmt=json -out=gosec.json ./...
   fake-source tests).
 - Swarm/custom modes are newly selectable; their orchestration paths need
   adversarial testing.
+- `shell.exec`, AppleScript, and PowerShell protections are policy-level
+  guards on an in-process interpreter, not OS sandboxing; host-level
+  containment depends on the OS account or an external sandbox.
+- Internet-facing webchat has no built-in ACME/`autocert` or password+TOTP
+  mode; the low-level TLS starter requires operator-provided cert/key files.
+  Use a hardened reverse proxy for internet exposure.
 - No bug bounty program yet.
 
 ## 6. Suggested audit workstreams
@@ -118,7 +127,7 @@ gosec -fmt=json -out=gosec.json ./...
 ## 7. Access and logistics
 
 - Repository: https://github.com/LumabyteCo/aibutler (Apache 2.0).
-- Build: Go 1.27.3, `go build ./...`; no CGO.
+- Build: Go 1.27.5, `go build ./...`; no CGO.
 - Test: `go test ./... -race`.
 - Contact: `security@lumabyte.co`.
 - Disclosure policy: [SECURITY.md](../../SECURITY.md).

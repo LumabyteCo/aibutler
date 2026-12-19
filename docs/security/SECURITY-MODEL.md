@@ -15,7 +15,9 @@ Agent wants to run: shell "npm test"
 
 ## Capability Engine
 
-Every access goes through `capability.Engine.Check()`. A grant specifies:
+Every access goes through `capability.Engine.Check()`. Plugin tool calls are
+routed through the same dispatcher with the plugin's manifest capabilities. A
+grant specifies:
 
 - **Resource**: What (`tool.shell.exec`, `iot.sensor.read`) -- wildcards supported (`tool.lsp.*`)
 - **Scope**: Paths (glob), commands (exact), domains (suffix `*.github.com`), channels, devices
@@ -59,7 +61,20 @@ The `proxy.Proxy` wraps every external HTTP call in a 5-step pipeline:
 
 ## Shell Security
 
-Default mode: `allowlist` (empty -- nothing allowed until configured). Commands match exactly (no prefix). Path scope rejects `..`.
+Default mode: `allowlist` with a read-only starter set (`ls`, `grep`, `find`,
+`cat`, `printenv`, ...); users replace it via
+`configurations.security.shell.allowed`. `shell.exec` runs on an in-process
+POSIX interpreter (`mvdan.cc/sh`) with argument guards: shell metacharacters
+are rejected, `find -exec`/`-execdir`/`-ok`/`-okdir`/`-delete` and
+redirections are refused, and `env` is excluded from the defaults because it
+can delegate execution past the first-command check. Path scope rejects `..`.
+
+This is **not an OS sandbox** — the `unshare`/`sandbox-exec` wrappers exist in
+the tree but are not wired into `shell.exec`. Treat shell grants as user-level
+access.
+
+AppleScript is limited by a first-command and `tell`-target allowlist. JXA is
+disabled unless `configurations.security.applescript.allow_jxa: true` is set.
 
 ## Source Files
 

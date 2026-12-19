@@ -21,18 +21,22 @@
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache%202.0-blue.svg"></a>
   <img alt="Go" src="https://img.shields.io/badge/go-1.27%2B-00ADD8">
   <img alt="CGO" src="https://img.shields.io/badge/CGO-not%20required-success">
-  <img alt="Status" src="https://img.shields.io/badge/status-v0.7%20fast%20intents%20routines-orange">
+  <img alt="Status" src="https://img.shields.io/badge/status-v0.8%20connected%20agents-orange">
   <a href="https://github.com/LumabyteCo/aibutler/releases"><img alt="Release" src="https://img.shields.io/github/v/release/LumabyteCo/aibutler?include_prereleases&label=release"></a>
 </p>
 
 ---
 
-> **🚀 v0.7.1 — Fast Intents & Routines (security patch).** AI Butler is an ambitious project — **143 packages, 2,324 passing tests, 59 internal security review passes.** The core (memory, webchat, scheduler, agent loop, MCP integration) is production-ready; several advanced features are in beta and labeled clearly below. We built this in the open and we'd love your help finishing it. [See what's ready →](#whats-in-this-release) · [Releases →](https://github.com/LumabyteCo/aibutler/releases)
+> **🚀 v0.8.0 — Connected Agents: MCP 2025-11-25, ClarifyPrompt watch & offline voice.** AI Butler is an ambitious project — **143 packages, 2,324 passing tests, 59 internal security review passes.** The core (memory, webchat, scheduler, agent loop, MCP integration) is production-ready; several advanced features are in beta and labeled clearly below. We built this in the open and we'd love your help finishing it. [See what's ready →](#whats-in-this-release) · [Releases →](https://github.com/LumabyteCo/aibutler/releases)
 
-> **✨ New in v0.6.0:**
-> **A real Home Assistant adapter** — natural-language device control with a three-tier safety model (*"unlock the front door" demands a confirmation + PIN, by default*). Plus **chat history that survives reloads**, honest cost tracking for Ollama Cloud, provider failures that explain themselves in chat, a security fix that keeps PINs out of model context, editor-extension API endpoints, and a truth pass over every number in this README. [Jump to smart home →](#connect-your-smart-home-optional--beta)
-
-> **✨ New in v0.7.0 (last feature release):** **routines + the hybrid local/cloud router** — say *"Goodnight"* and the house responds (lights → locks → thermostat, with PIN gates intact per step) — answered by a tiny local model in seconds *and it keeps working with the internet down*. One `configurations.models.local` setting. [How it works →](docs/smart-home/OVERVIEW.md)
+> **✨ New in v0.8.0:**
+> - **MCP 2025-11-25 client** — task-augmented `tools/call` with task polling/results/cancellation, prompts (`mcp.prompts.list` / `mcp.prompts.get`), the optional HTTP GET SSE notification stream, Streamable HTTP, resources, pagination, and live tool refresh; validated against **ClarifyPrompt 1.18** (24 tools, 70 resources). See [MCP compatibility](docs/mcp/COMPATIBILITY.md).
+> - **ClarifyPrompt upstream watch** — `aibutler mcp watch` and the daily `mcp.upstream_watch` builtin record a baseline, diff tool/resource surfaces after upstream changes, and notify webchat (durably if no tab is open).
+> - **Offline voice channel (beta)** — wake word → local STT → normal agent/hybrid router → system TTS, with audio kept on-device (`active_channels: [voice]`).
+> - **Durable webchat notifications + scheduler reliability** — scheduled outcomes survive browser closure; stale missed runs are skipped instead of replaying months later; unattended routines notify-with-skip on PIN-gated steps.
+> - **Security hardening** — local HTTP API bearer auth + origin checks, plugin calls routed through the capability dispatcher, shell/JXA/PowerShell/HA URL/A2A transport policies, strict bounded JSON decoding, HA entity-authorization invariants.
+>
+> **Previously in v0.7.0:** routines + the hybrid local/cloud router — say *"Goodnight"* and the house responds (lights → locks → thermostat, with PIN gates intact per step) via a tiny local model that keeps working offline. [How it works →](docs/smart-home/OVERVIEW.md)
 
 ---
 
@@ -60,7 +64,7 @@ Your AI should work wherever you are — your phone, your terminal, your smart h
 
 **We're shipping honest labels instead of marketing.** Here's exactly what's production-ready, what's beta (works but needs community testing), and what's on the roadmap next:
 
-### ✅ Production-ready (v0.1 → v0.7)
+### ✅ Production-ready (v0.1 → v0.8)
 
 | Feature | Status |
 |---|---|
@@ -71,17 +75,17 @@ Your AI should work wherever you are — your phone, your terminal, your smart h
 | **Ollama Cloud** (OpenAI-compatible, `base_url: https://ollama.com`, validated end-to-end with hosted models like `glm-5.3` on a 50-test QA suite) | `ready` |
 | **Web chat interface** — 7-panel sidebar, streaming, file upload, voice upload, responsive, dark mode | `ready` |
 | **Terminal REPL** — interactive, streaming, slash commands, session resume | `ready` |
-| **Scheduler** — natural language → cron, persistent, reliable | `ready` |
+| **Scheduler** — natural language → cron, persistent, reliable, durable notifications, stale-run guard | `ready` |
 | **Cost tracking** — per-model, per-session, live dashboard | `ready` |
-| **MCP client** — external MCP servers over stdio or Streamable HTTP (resources, pagination, live tool refresh, upstream watch). See [docs/mcp/COMPATIBILITY.md](docs/mcp/COMPATIBILITY.md) | `ready` |
+| **MCP client** — external MCP servers over stdio or Streamable HTTP; 2025-11-25 tasks, prompts, resources, pagination, live tool refresh, and upstream watch. See [docs/mcp/COMPATIBILITY.md](docs/mcp/COMPATIBILITY.md) | `ready` |
 | **Vault** — credential storage with OS keyring integration | `ready` |
 | **Capability engine** — per-tool permissions + audit trail | `ready` |
 | **SQLite database** — 79 tables, 24 migrations, WAL mode | `ready` |
-| **Config system** — Three-tier (Settings / Configurations / Options) + BUTLER.md project files | `ready` |
+| **Config system** — Three Tiers (Settings / Configurations / Options) + BUTLER.md project files | `ready` |
 | **File + shell + git tools** — capability-gated, sandboxed | `ready` |
 | **Single-binary distribution** — zero CGO, cross-compiles to any Go platform | `ready` |
 
-### 🟡 Beta — code complete, needs real-world validation (v0.7)
+### 🟡 Beta — code complete, needs real-world validation (v0.8)
 
 We wrote the code and it compiles + passes unit tests, but we haven't put these through end-to-end production use with real third-party APIs. **We'd love your help testing these.** Open an issue if you hit anything.
 
@@ -142,24 +146,24 @@ now cross-platform through Tier 3 (accessibility trees) and Tier 4
 | **Action recording** — fine-grained `actions` audit log with credential redaction | `ready` | Every native-script call logged with target, payload (redacted), duration, result. |
 | **AppleScript target-app allowlist** — `tell:Mail`, `tell:Music*`, `tell:*` | `ready` | Finer-grained safe defaults than bare-verb allowlisting. |
 
-### 🔜 On the roadmap (v0.8+)
+### 🔜 On the roadmap (v0.9+)
 
 | Feature | Target |
 |---|---|
-| **Mid-mission user-confirmation prompts** (today: manual `mission.interrupt action=pause`) | v0.8 |
-| **Hosted demo** (`demo.aibutler.dev`) | v0.8.x |
-| **Plugin marketplace** with sample plugins | v0.8 |
-| **Image generation** — Flux, Stable Diffusion, DALL-E via official APIs | v0.8 |
-| **Advanced TTS** — ElevenLabs adapter | v0.8 |
-| **Internet mode** with autocert + password + TOTP | v0.8 |
-| **PWA** (installable web app) | v0.8 |
-| **Homebrew formula** | v0.8 |
-| **SLSA Level 3 provenance + cosign binary signing** | v0.8 |
-| **14-language i18n** (full Arabic RTL, CJK, etc.) | v0.9 |
+| **Mid-mission user-confirmation prompts** (today: manual `mission.interrupt action=pause`) | v0.9 |
+| **Hosted demo** (`demo.aibutler.dev`) | v0.9.x |
+| **Plugin marketplace** with sample plugins | v0.9 |
+| **Image generation** — Flux, Stable Diffusion, DALL-E via official APIs | v0.9 |
+| **Advanced TTS** — ElevenLabs adapter | v0.9 |
+| **Internet mode** with autocert + password + TOTP | v0.9 |
+| **PWA** (installable web app) | v0.9 |
+| **Homebrew formula** | v0.9 |
+| **SLSA Level 3 provenance + cosign binary signing** | v0.9 |
+| **14-language i18n** (full Arabic RTL, CJK, etc.) | v1.0 |
 | **Video generation and advanced creative tools** | Later |
 | **External security audit** + bug bounty program | v1.0 |
 
-*Already shipped across v0.2 → v0.6: LLM-driven mission replanning, parallel step dispatch, the 3-level manager hierarchy, Tier 3 accessibility trees and Tier 4 vision + input on macOS/Linux/Windows, and (v0.6.0) the Home Assistant adapter with PIN-gated safety.*
+*Already shipped across v0.2 → v0.8: LLM-driven mission replanning, parallel step dispatch, the 3-level manager hierarchy, Tier 3 accessibility trees, Tier 4 vision + input on macOS/Linux/Windows, (v0.6.0) the Home Assistant adapter with PIN-gated safety, (v0.7.0) routines + hybrid local/cloud routing, and (v0.8.0) MCP 2025-11-25, ClarifyPrompt watch, durable notifications, and offline voice.*
 
 **Want to help push a feature from beta → ready, or from roadmap → beta?** [Open an issue](../../issues/new) or [start a discussion](../../discussions). This project thrives on contribution.
 
@@ -293,7 +297,7 @@ aibutler vault set whatsapp_phone_number_id YOUR_PHONE_ID
 | CVEs (`govulncheck` verified) | **0** |
 | External Go dependencies | **12 direct** |
 | CGO required | **No** |
-| Channels wired | **12** (2 ready: web chat + terminal; 10 beta) · Smart home adapter: **Home Assistant (beta, live-validated)** |
+| Channels wired | **12** (2 ready: web chat + terminal; 10 beta) · Offline voice channel (beta) · Smart home adapter: **Home Assistant (beta, live-validated)** |
 | AI providers wired | **6+** (Claude + Ollama ready, others beta) |
 
 ---
@@ -307,10 +311,12 @@ AI Butler is built with a security-first architecture:
 - **RBAC** (`admin`, `user`, `viewer`, `agent` roles) with OIDC SSO and FIDO2/WebAuthn (beta)
 - **SSRF protection** blocking private/internal IP ranges
 - **WASM plugin sandbox** (Extism) — plugins can't access filesystem or network without declared grants
-- **Shell command allowlisting** — first-command allowlist plus argument guards (`find -exec`/`-delete`, redirections and shell metacharacters are rejected) on an in-process POSIX interpreter. **Not an OS sandbox**: `unshare`/`sandbox-exec` wrappers exist in the tree but are **not** wired into `shell.exec`, so treat any grant as user-level access and prefer the read-only defaults
-- **Webhook signature verification** (Telegram secret token, Slack HMAC-SHA256, Discord Ed25519)
+- **Shell command allowlisting** — first-command allowlist plus argument guards (`find -exec`/`-delete`, redirections and shell metacharacters are rejected; `env` is excluded) on an in-process POSIX interpreter. **Not an OS sandbox**: `unshare`/`sandbox-exec` wrappers exist in the tree but are **not** wired into `shell.exec`, so treat shell grants as user-level access and prefer the read-only defaults. JXA is disabled unless `configurations.security.applescript.allow_jxa` is true
+- **Webhook signature verification** — the custom webhook channel verifies HMAC-SHA256 (or a bearer token); provider verifiers are implemented for Telegram secret tokens, Slack HMAC-SHA256, and Discord Ed25519
 - **Local HTTP API authentication** — MCP v2 (`/mcp/v2`), the editor endpoint (`/api/vscode/`) and, once a configuration exists, the setup wizard (`/api/setup/`) require `Authorization: Bearer <token>` plus `Content-Type: application/json`, and reject cross-origin browser requests. Loopback WebSockets enforce an origin allowlist instead of accepting any origin. The token is generated on first run and stored in the vault: `aibutler vault get butler_http_token`
-- **Rate limiting** on all external-facing endpoints
+- **Bounded strict JSON decoding** — local JSON APIs (MCP v2, A2A, dashboard, editor endpoints) cap requests at 1 MiB and reject trailing data; upstream model responses are capped at 16 MiB
+- **Transport policies** — Home Assistant and A2A peer URLs validate scheme and host; plain HTTP to public hosts is refused when bearer tokens would be sent
+- **Rate limiting** on authentication attempts and the A2A server (100 req/min per IP), plus per-capability sliding-window limits
 - **Zero CVEs** — `govulncheck` verified clean
 - **Responsible disclosure** — see [SECURITY.md](SECURITY.md)
 
@@ -353,7 +359,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o aibutler .
 
 ## Configuration
 
-AI Butler uses a **three-tier configuration system** so regular users don't drown in knobs but power users can tune everything:
+AI Butler uses the **Three Tiers configuration system** so regular users don't drown in knobs but power users can tune everything:
 
 | Tier | Audience | Example |
 |------|----------|---------|
@@ -405,7 +411,8 @@ CGO_ENABLED=0 go build -o aibutler .
 The landing page (aibutler.dev) and documentation site (docs.aibutler.dev)
 live in [`website/`](website/) in this repository, built with Astro + Starlight
 (`cd website && npm install && npm run build`). See
-[CONTRIBUTING.md](CONTRIBUTING.md) for how docs changes flow to the site.
+[CONTRIBUTING.md](CONTRIBUTING.md) for how docs changes flow to the site, and
+[docs/RELEASING.md](docs/RELEASING.md) for the maintainer release checklist.
 
 ---
 

@@ -357,6 +357,10 @@ ships Tiers 0-2 in v0.2; Tier 3 (accessibility tree) and Tier 4
 
 Changes in `main` that haven't been released yet will be tracked here.
 
+---
+
+## [0.8.0] — 2026-12-19 — Connected Agents: MCP 2025-11-25, ClarifyPrompt watch & offline voice
+
 ### Added
 
 - **MCP 2025-11-25: tasks, prompts, and the HTTP GET SSE stream.** The client now offers protocol `2025-11-25` (negotiating down to older versions) and supports experimental tasks: when a server advertises `tasks.requests.tools.call` and a tool requires `execution.taskSupport: required`, `tools/call` is task-augmented, polled via `tasks/get` (honouring `pollInterval`), retrieved via `tasks/result`, and cancelled via `tasks/cancel` if the caller gives up. Added `prompts/list` / `prompts/get` (paginated, exposed as `mcp.prompts.list` / `mcp.prompts.get`, with `notifications/prompts/list_changed` logging). The Streamable HTTP transport opens the optional server→client GET SSE stream after initialization for out-of-band notifications and requests, resuming with `Last-Event-ID`, and stops quietly when a server answers 405.
@@ -383,6 +387,8 @@ Changes in `main` that haven't been released yet will be tracked here.
 - **Plugin tool calls go through the capability dispatcher.** A plugin granted only `tool.call` can no longer execute arbitrary registered tools: the host forwards the plugin's own manifest capabilities and the dispatcher re-checks each tool's capability, hooks and confirmation rules. Plugins that relied on calling tools outside their manifest will now be denied — declare those capabilities in the manifest.
 - **Swarm and custom agent modes are selectable.** `aibutler mode swarm` now persists `swarm` (multi execution + the `agent.swarm` orchestration tool) and `aibutler mode custom` persists `custom` (role routing from `configurations.agents.custom_roles` or DB roles). Both print a restart reminder because their runtime is built at startup. Previously the CLI downgraded both to `single` while config validation accepted them.
 - **Home Assistant adapter resilience.** Requests now retry transient failures (network errors, 408/429/5xx) with 250ms/500ms backoff, honor `Retry-After`, and use a warm connection pool. Replays are idempotency-aware: `toggle` is never retried after an ambiguous failure (it would flip twice); `turn_on`/`turn_off`/`lock`/`unlock`/`set_*` are. 401/403/404 errors now explain the fix (rotate the token, refresh the registry).
+- **Website and documentation source now lives in this repository.** The `website/` directory (Astro 7.5.2 / Starlight 0.43.3) is the source of truth for aibutler.dev and docs.aibutler.dev, with CI running `npm ci && npm run build`; MCP docs updated for ClarifyPrompt v1.18 and the 2025-11-25 protocol features, the configuration docs renamed to **The Three Tiers** with a permanent redirect from `/config/three-enriches/`, and security/FAQ pages aligned with the actual shell, TLS, and backup behavior. See [docs/RELEASING.md](docs/RELEASING.md).
+- **Dependencies updated.** `filippo.io/age` 1.4.0, `github.com/chromedp/chromedp` 0.24.8, `github.com/ncruces/go-sqlite3` 0.39.0, and `mvdan.cc/sh/v3` 3.15.0 (Dependabot).
 
 ### Fixed
 
@@ -397,6 +403,11 @@ Changes in `main` that haven't been released yet will be tracked here.
 - **Scheduled runs persist agent state.** The scheduler passed the schedule ID as the session ID without creating the `sessions` row, so every state checkpoint failed with `FOREIGN KEY constraint failed` and runs were missing from history. The row is now created (scope `schedule`) before dispatch.
 - **A run is never stuck in "running".** If the agent row is missing, `schedule_runs.agent_id`'s foreign key rejected the completion update and the run stayed `running` forever. Recording now drops the agent link (with a log line) and keeps the real outcome.
 - **A single NULL `skills` row no longer stops the scheduler.** The scan converted NULL to string, which failed the whole tick — one migrated/edited row blocked every schedule. Both scan paths now tolerate NULL (live-verified: the recovered tick ran the affected job and persisted its agent state).
+
+### Security
+
+- **Shell, AppleScript/JXA, PowerShell, and Home Assistant transport policies tightened.** `env` is removed from the default shell allowlist; `find -exec`/`-delete` and redirections are rejected; JXA is disabled unless `configurations.security.applescript.allow_jxa` is true; the PowerShell chaining guard is quote-aware; Home Assistant URLs are validated at startup (HTTPS required off-local unless `configurations.iot.ha_allow_insecure_http: true`), and the README no longer claims `shell.exec` is OS-sandboxed.
+- **Strict bounded JSON decoding and shared host policy.** New `internal/jsonio` rejects oversized request bodies and trailing data (HTTP 413 on oversize) across model clients, MCP server v2, A2A, dashboard, and editor mutation handlers; `internal/netutil` shares loopback/LAN host classification for Home Assistant and A2A; A2A refuses plain-HTTP peer URLs carrying a bearer token off loopback/LAN, and adds swarm-context/depth guards.
 
 ---
 
@@ -1260,6 +1271,7 @@ dashboard panel is read-only by design.
   within a worker as a follow-up; today, scaling parallelism means
   running more worker instances.
 
+[0.8.0]: https://github.com/LumabyteCo/aibutler/releases/tag/v0.8.0
 [0.1.0]: https://github.com/LumabyteCo/aibutler/releases/tag/v0.1.0
 [0.6.0]: https://github.com/LumabyteCo/aibutler/releases/tag/v0.6.0
 [0.7.0]: https://github.com/LumabyteCo/aibutler/releases/tag/v0.7.0
