@@ -5,13 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/LumabyteCo/aibutler/internal/agent"
+	"github.com/LumabyteCo/aibutler/internal/jsonio"
 )
 
 const claudeAPIURL = "https://api.anthropic.com/v1/messages"
@@ -188,7 +188,7 @@ func (c *ClaudeAdapter) doRequest(ctx context.Context, body []byte) (agent.Respo
 	}
 	defer resp.Body.Close()
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := jsonio.ReadAll(resp.Body, jsonio.DefaultResponseLimit)
 	if err != nil {
 		return agent.Response{}, fmt.Errorf("claude: read response: %w", err)
 	}

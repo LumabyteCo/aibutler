@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"time"
 
 	"github.com/LumabyteCo/aibutler/internal/agent"
+	"github.com/LumabyteCo/aibutler/internal/jsonio"
 )
 
 const openaiAPIURL = "https://api.openai.com/v1/chat/completions"
@@ -183,7 +183,7 @@ func (o *OpenAIAdapter) doRequest(ctx context.Context, body []byte) (agent.Respo
 	}
 	defer resp.Body.Close()
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := jsonio.ReadAll(resp.Body, jsonio.DefaultResponseLimit)
 	if err != nil {
 		return agent.Response{}, fmt.Errorf("openai: read response: %w", err)
 	}

@@ -5,9 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
+
+	"github.com/LumabyteCo/aibutler/internal/jsonio"
 )
 
 const openaiEmbeddingURL = "https://api.openai.com/v1/embeddings"
@@ -100,7 +101,7 @@ func (e *EmbeddingOpenAI) embedBatch(ctx context.Context, inputs []string) ([][]
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := jsonio.ReadAll(resp.Body, jsonio.DefaultResponseLimit)
 	if err != nil {
 		return nil, fmt.Errorf("openai embedding: read body: %w", err)
 	}

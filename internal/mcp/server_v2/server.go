@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/LumabyteCo/aibutler/internal/jsonio"
 	"github.com/LumabyteCo/aibutler/internal/mcp"
 )
 
@@ -191,14 +192,14 @@ func (s *Server) HandleHTTP() http.Handler {
 			return
 		}
 
-		body, err := io.ReadAll(io.LimitReader(r.Body, 1024*1024))
-		if err != nil {
-			http.Error(w, "bad request", http.StatusBadRequest)
-			return
-		}
-
+		// Bounded, single-value decode: an oversized body is rejected with
+		// 413 instead of being silently truncated into a valid prefix.
 		var req mcp.JSONRPCRequest
-		if err := json.Unmarshal(body, &req); err != nil {
+		if err := jsonio.Decode(r.Body, jsonio.DefaultRequestLimit, &req); err != nil {
+			if jsonio.IsTooLarge(err) {
+				http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+				return
+			}
 			resp := mcp.JSONRPCResponse{
 				JSONRPC: "2.0",
 				Error:   &mcp.JSONRPCError{Code: -32700, Message: "parse error"},

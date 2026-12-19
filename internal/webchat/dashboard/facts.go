@@ -2,7 +2,6 @@ package dashboard
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"mime"
 	"net/http"
@@ -136,7 +135,10 @@ func (d *Dashboard) handleFactCorrect(w http.ResponseWriter, r *http.Request) {
 		ID   int64  `json:"id"`
 		Fact string `json:"fact"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == 0 || req.Fact == "" {
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if req.ID == 0 || req.Fact == "" {
 		writeError(w, http.StatusBadRequest, "id and fact are required")
 		return
 	}
@@ -158,7 +160,10 @@ func (d *Dashboard) handleFactForget(w http.ResponseWriter, r *http.Request) {
 		FactID    int64 `json:"fact_id"`
 		ThoughtID int64 `json:"thought_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.FactID == 0) == (req.ThoughtID == 0) {
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if (req.FactID == 0) == (req.ThoughtID == 0) {
 		writeError(w, http.StatusBadRequest, "exactly one of fact_id or thought_id is required")
 		return
 	}
@@ -192,7 +197,10 @@ func (d *Dashboard) handleFactPin(w http.ResponseWriter, r *http.Request) {
 		ID     int64 `json:"id"`
 		Pinned bool  `json:"pinned"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == 0 {
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if req.ID == 0 {
 		writeError(w, http.StatusBadRequest, "id is required")
 		return
 	}
@@ -213,7 +221,10 @@ func (d *Dashboard) handleFactImportance(w http.ResponseWriter, r *http.Request)
 		ID         int64 `json:"id"`
 		Importance int   `json:"importance"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == 0 {
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if req.ID == 0 {
 		writeError(w, http.StatusBadRequest, "id is required")
 		return
 	}
@@ -237,7 +248,10 @@ func (d *Dashboard) handleConflictReview(w http.ResponseWriter, r *http.Request)
 	var req struct {
 		ID int64 `json:"id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == 0 {
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if req.ID == 0 {
 		writeError(w, http.StatusBadRequest, "id is required")
 		return
 	}
@@ -257,7 +271,10 @@ func (d *Dashboard) handleConflictRestore(w http.ResponseWriter, r *http.Request
 	var req struct {
 		ID int64 `json:"id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == 0 {
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if req.ID == 0 {
 		writeError(w, http.StatusBadRequest, "id is required")
 		return
 	}
