@@ -5,10 +5,10 @@
 - Multi-channel: Telegram, Slack, Discord, WhatsApp, Teams, Google Chat, Web, Terminal, LINE, IRC, Nostr, custom webhook
 - Long-term memory: Knowledge graph + FTS5 + vector search
 - Swarm orchestration: Multi-agent task decomposition
-- Agent ecosystem: A2A v2, MCP server, subprocess bridges
-- Plugin system: WASM sandbox + marketplace
+- Agent ecosystem: A2A v2, MCP client (2025-11-25 tasks/prompts, Streamable HTTP, resources, upstream watch) and server, subprocess bridges
+- Plugin system: WASM sandbox (Extism) with capability-gated manifests
 - Scheduled automation: Cron-based tasks
-- Voice: STT + TTS pipeline
+- Voice: offline wake-word channel + local STT + system TTS
 - Smart home: Home Assistant adapter with a three-tier safety model (sensors, comfort devices, PIN-gated locks/alarms)
 
 ## Documentation
