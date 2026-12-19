@@ -9,3 +9,7 @@ package applescript
 
 // InAllowlist exposes the unexported allowlist matcher for tests.
 func (e *Executor) InAllowlist(script string) bool { return e.inAllowlist(script) }
+
+// CheckPolicy exposes the JXA/allowlist policy gate so it can be tested on
+// every OS (execute() short-circuits with a macOS-only error first).
+func (e *Executor) CheckPolicy(script, language string) error { return e.checkPolicy(script, language) }

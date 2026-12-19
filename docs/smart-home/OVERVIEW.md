@@ -71,6 +71,33 @@ Comfort devices enforce hard limits. Example: thermostat temperature must be 5-3
    *"list my smart home devices"* or use `iot.device.discover` to re-scan
    without restarting.
 
+### Transport security (the token is a credential)
+
+Every request carries the long-lived token as a bearer credential, so
+`ha_url` is a security decision, not just an address:
+
+- **`https://`** — always accepted, preferred for anything off-host.
+- **`http://` to loopback** (`localhost`, `127.0.0.1`, `[::1]`) — accepted.
+- **`http://` to a LAN address** (RFC1918, `.local`, `.lan`, `.internal`,
+  `.home`, single-label hostnames) — accepted with a startup warning: anyone
+  on that network can read the token and can tamper with the entity states
+  and names Butler acts on. Prefer a TLS reverse proxy in front of HA.
+- **`http://` to any other host** — **refused** at startup (the adapter falls
+  back to the stub with an explanatory log). Override only deliberately with
+  `configurations.iot.ha_allow_insecure_http: true`.
+
+Two related invariants:
+
+- **The authorized device always wins.** Capability, tier and PIN checks run
+  against `device_id`. A `params.entity_id` naming a *different* entity is
+  refused before anything is sent to HA, and the authorized entity is
+  re-asserted after service params are merged — so a tier-2 command cannot
+  reach a PIN-gated device in the same domain.
+- **Responses are bounded.** Success bodies are capped at 4 MiB and decoded
+  strictly (error bodies were already capped at 512 B), so a compromised or
+  spoofed instance cannot exhaust Butler's memory or smuggle a second JSON
+  value behind a valid one.
+
 ### How HA entities map to Butler devices
 
 | HA domain | Butler tier | Notes |
@@ -134,7 +161,7 @@ This is the configuration the Raspberry Pi story targets: a Pi running
 Butler + Ollama with a 4B model controls the house offline; the cloud
 model adds the brainpower when the network is there.
 
-## Routines (Phase 3)
+## Routines
 
 A routine is a named chain of device commands expanded against your
 live device registry and executed step-by-step through the Controller —

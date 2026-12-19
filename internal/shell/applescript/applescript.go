@@ -69,6 +69,7 @@ type Executor struct {
 	allowlist []string
 	timeout   time.Duration
 	recorder  action.Recorder // optional — nil disables recording
+	allowJXA  bool
 }
 
 // NewExecutor creates an AppleScript executor with the given first-word allowlist.
@@ -82,6 +83,17 @@ func NewExecutor(allowlist []string) *Executor {
 
 // SetTimeout overrides the default command timeout.
 func (e *Executor) SetTimeout(d time.Duration) { e.timeout = d }
+
+// SetAllowJXA opts into JavaScript-for-Automation (osascript -l JavaScript).
+//
+// It is OFF by default because the allowlist is an AppleScript lexical
+// check: it looks at the first word and at `tell application "X"` targets.
+// JXA has a different grammar, so a program that merely STARTS with an
+// allowlisted word (e.g. `get = 0`) passes that check and can then call
+// arbitrary JXA such as Application('Terminal').doScript(...). Enabling JXA
+// therefore means accepting full JavaScript execution for any script the
+// first-word check happens to accept.
+func (e *Executor) SetAllowJXA(allow bool) { e.allowJXA = allow }
 
 // SetRecorder attaches an action recorder. Pass nil to disable.
 // Each Execute call produces one Action row when a recorder is set.
@@ -104,6 +116,21 @@ func (e *Executor) Execute(ctx context.Context, script, language string) (string
 	return result, err
 }
 
+// checkPolicy applies the platform-independent gates: JXA must be opted
+// into explicitly (an AppleScript allowlist cannot confine JavaScript), and
+// the script's first word must be allowlisted.
+func (e *Executor) checkPolicy(script, language string) error {
+	if language == LanguageJavaScript && !e.allowJXA {
+		return fmt.Errorf(
+			"shell.applescript: JXA is disabled by default — the allowlist matches AppleScript verbs and cannot confine JavaScript. " +
+				"Use AppleScript, or opt in explicitly with configurations.security.applescript.allow_jxa: true (treat that as full code execution)")
+	}
+	if !e.inAllowlist(script) {
+		return fmt.Errorf("shell.applescript: command not in allowlist: %q", firstWord(script))
+	}
+	return nil
+}
+
 func (e *Executor) execute(ctx context.Context, script, language string) (string, error) {
 	if runtime.GOOS != "darwin" {
 		return "", fmt.Errorf(
@@ -111,8 +138,8 @@ func (e *Executor) execute(ctx context.Context, script, language string) (string
 				"Try shell.dbus for native Linux automation, shell.powershell on Windows, "+
 				"or shell.script for cross-OS routing.", runtime.GOOS)
 	}
-	if !e.inAllowlist(script) {
-		return "", fmt.Errorf("shell.applescript: command not in allowlist: %q", firstWord(script))
+	if err := e.checkPolicy(script, language); err != nil {
+		return "", err
 	}
 
 	execCtx, cancel := context.WithTimeout(ctx, e.timeout)
