@@ -68,7 +68,7 @@ redaction) and [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) for dependencies.
 | gosec (v2, `./...`) | 215 findings: 30 high, 92 medium, 93 low (2026-12-19) |
 | gosec high-severity review | all 30 traced to validated paths or benign conversions — see triage below |
 | CI | build matrix (darwin/linux/windows), race tests, integration, Tier 3/4 live Linux, govulncheck, docs-count guard, website build |
-| Release artifacts | per-archive CycloneDX 1.7 SBOMs + checksums; GoReleaser v2 via tag-triggered draft workflow |
+| Release artifacts | per-archive CycloneDX SBOMs + checksums; GoReleaser v2 via tag-triggered draft workflow |
 | Dependency policy | 12 direct dependencies; Dependabot + weekly govulncheck (failure opens an issue) |
 
 ### gosec high-severity triage (snapshot 2026-12-19)
