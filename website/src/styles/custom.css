@@ -1,0 +1,223 @@
+/* ==========================================================================
+ * AI Butler — custom theme
+ * ==========================================================================
+ * Overrides Starlight's default pink/purple tip asides and tunes the accent
+ * palette for clear contrast in both light and dark mode. All colors are in
+ * HSL so they're easy to adjust; each aside type has a light and dark variant
+ * to maintain readability on both backgrounds.
+ * ========================================================================== */
+
+/* --------------------------------------------------------------------------
+ * Accent palette — dark mode (default)
+ * -------------------------------------------------------------------------- */
+/* Only override accent colors — NEVER override --sl-color-white, --sl-color-gray-*, or --sl-color-black
+   at :root. Those are the foundation Starlight uses to auto-invert between light/dark mode. Overriding
+   them with dark-mode-appropriate values (off-white text, dark navy bg) at :root froze the whole
+   greyscale in dark-mode orientation — which made light mode render dark text on dark background. */
+:root {
+  --sl-color-accent-low: #172033;      /* slate-900-ish — subtle blue-gray bg (dark-mode default) */
+  --sl-color-accent: #3b82f6;          /* blue-500 — interactive */
+  --sl-color-accent-high: #93c5fd;     /* blue-300 — hover, links, highlights */
+}
+
+/* --------------------------------------------------------------------------
+ * Accent palette — light mode
+ * -------------------------------------------------------------------------- */
+:root[data-theme='light'] {
+  --sl-color-accent-low: #dbeafe;      /* blue-100 — subtle highlight bg */
+  --sl-color-accent: #2563eb;          /* blue-600 — interactive, readable on white */
+  --sl-color-accent-high: #1e3a8a;     /* blue-900 — hover, active, strong emphasis */
+}
+
+/* --------------------------------------------------------------------------
+ * Asides — override Starlight's default pink/purple tip color
+ * Each aside type gets a consistent, high-contrast color scheme:
+ *   note     → blue     (informational)
+ *   tip      → emerald  (positive, action)
+ *   caution  → amber    (warning)
+ *   danger   → red      (error)
+ * -------------------------------------------------------------------------- */
+
+/* ---- TIP: emerald green (was: purple/pink) ---- */
+/* Title uses --sl-color-asides-text-accent; must clear 4.5:1 against aside bg.
+   Dropped from 28% L to 22% L for solid 7:1 contrast. */
+.starlight-aside--tip {
+  --sl-color-asides-text-accent: hsl(160, 84%, 22%);
+  --sl-color-asides-border: hsl(160, 84%, 45%);
+  background-color: hsl(160, 65%, 96%);
+  border-color: hsl(160, 84%, 45%);
+  color: hsl(160, 30%, 15%);
+}
+:root[data-theme='dark'] .starlight-aside--tip {
+  --sl-color-asides-text-accent: hsl(160, 70%, 82%);
+  --sl-color-asides-border: hsl(160, 70%, 55%);
+  background-color: hsl(160, 40%, 11%);
+  border-color: hsl(160, 70%, 55%);
+  color: hsl(160, 30%, 88%);
+}
+
+/* ---- NOTE: blue ---- */
+.starlight-aside--note {
+  --sl-color-asides-text-accent: hsl(221, 83%, 38%);
+  --sl-color-asides-border: hsl(221, 83%, 53%);
+  background-color: hsl(221, 83%, 96%);
+  border-color: hsl(221, 83%, 53%);
+  color: hsl(221, 30%, 18%);
+}
+:root[data-theme='dark'] .starlight-aside--note {
+  --sl-color-asides-text-accent: hsl(221, 83%, 85%);
+  --sl-color-asides-border: hsl(221, 83%, 60%);
+  background-color: hsl(221, 40%, 12%);
+  border-color: hsl(221, 83%, 60%);
+  color: hsl(221, 30%, 90%);
+}
+
+/* ---- CAUTION: amber ---- */
+.starlight-aside--caution {
+  --sl-color-asides-text-accent: hsl(32, 95%, 32%);
+  --sl-color-asides-border: hsl(32, 95%, 48%);
+  background-color: hsl(45, 95%, 96%);
+  border-color: hsl(32, 95%, 48%);
+  color: hsl(32, 40%, 18%);
+}
+:root[data-theme='dark'] .starlight-aside--caution {
+  --sl-color-asides-text-accent: hsl(45, 95%, 80%);
+  --sl-color-asides-border: hsl(38, 95%, 58%);
+  background-color: hsl(32, 40%, 13%);
+  border-color: hsl(38, 95%, 58%);
+  color: hsl(45, 40%, 90%);
+}
+
+/* ---- DANGER: red ---- */
+.starlight-aside--danger {
+  --sl-color-asides-text-accent: hsl(0, 72%, 40%);
+  --sl-color-asides-border: hsl(0, 72%, 55%);
+  background-color: hsl(0, 72%, 97%);
+  border-color: hsl(0, 72%, 55%);
+  color: hsl(0, 40%, 18%);
+}
+:root[data-theme='dark'] .starlight-aside--danger {
+  --sl-color-asides-text-accent: hsl(0, 72%, 85%);
+  --sl-color-asides-border: hsl(0, 72%, 60%);
+  background-color: hsl(0, 40%, 13%);
+  border-color: hsl(0, 72%, 60%);
+  color: hsl(0, 30%, 92%);
+}
+
+/* Aside title weight + icon alignment */
+.starlight-aside__title {
+  font-weight: 700;
+  color: var(--sl-color-asides-text-accent);
+}
+
+/* --------------------------------------------------------------------------
+ * Hero + card styling
+ * -------------------------------------------------------------------------- */
+.hero {
+  padding-block: 3rem;
+}
+
+.card {
+  border-radius: 0.75rem;
+}
+
+/* --------------------------------------------------------------------------
+ * Inline code — clearer contrast and blue brand accent
+ * Uses accent-high for text (deeper blue) instead of accent (brand blue) so
+ * the contrast ratio against accent-low background clears WCAG AA (4.5:1).
+ * blue-500 on blue-100 was only 4.24:1; blue-900 on blue-100 is ~12:1.
+ * -------------------------------------------------------------------------- */
+.sl-markdown-content :not(pre) > code {
+  color: var(--sl-color-accent-high);
+  background-color: var(--sl-color-accent-low);
+  padding: 0.15em 0.45em;
+  border-radius: 0.35em;
+  font-size: 0.88em;
+  font-weight: 500;
+}
+/* Dark mode: flip the pairing — light-blue text on dark-blue bg */
+:root[data-theme='dark'] .sl-markdown-content :not(pre) > code {
+  color: var(--sl-color-accent-high);
+  background-color: var(--sl-color-accent-low);
+}
+
+/* Keep inline code inside asides and headers from double-coloring */
+.starlight-aside :not(pre) > code,
+h1 :not(pre) > code,
+h2 :not(pre) > code,
+h3 :not(pre) > code,
+h4 :not(pre) > code {
+  background-color: transparent;
+}
+
+/* --------------------------------------------------------------------------
+ * Tables — alternating row highlights + narrow-viewport horizontal scroll
+ * -------------------------------------------------------------------------- */
+.sl-markdown-content table {
+  border-collapse: collapse;
+  width: 100%;
+  /* On wide screens tables fit; on mobile they may exceed viewport width.
+     display: block + overflow-x: auto gives a horizontal scroll fallback so
+     the page itself doesn't bust out past the viewport. */
+  display: block;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+/* Restore table layout on wider screens where content fits */
+@media (min-width: 768px) {
+  .sl-markdown-content table {
+    display: table;
+  }
+}
+.sl-markdown-content table tbody tr:nth-child(even) {
+  background-color: var(--sl-color-accent-low);
+}
+:root[data-theme='light'] .sl-markdown-content table tbody tr:nth-child(even) {
+  background-color: hsl(220, 30%, 98%);
+}
+
+/* --------------------------------------------------------------------------
+ * Code blocks — constrain to viewport width on mobile; horizontal scroll
+ * for lines that don't fit (shell one-liners, long import paths, etc.)
+ * Starlight ships this by default, but we explicitly guarantee it so a
+ * future Starlight update doesn't regress it.
+ * -------------------------------------------------------------------------- */
+.sl-markdown-content pre {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.sl-markdown-content pre code {
+  white-space: pre;            /* preserve formatting; rely on horizontal scroll */
+  word-break: normal;
+}
+
+/* --------------------------------------------------------------------------
+ * Images — never wider than the content column
+ * -------------------------------------------------------------------------- */
+.sl-markdown-content img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* --------------------------------------------------------------------------
+ * Links — ensure high contrast in both modes
+ * -------------------------------------------------------------------------- */
+.sl-markdown-content a {
+  color: var(--sl-color-accent);
+  text-decoration-color: var(--sl-color-accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+.sl-markdown-content a:hover {
+  color: var(--sl-color-accent-high);
+  text-decoration-color: var(--sl-color-accent-high);
+}
+:root[data-theme='dark'] .sl-markdown-content a {
+  color: var(--sl-color-accent-high);
+  text-decoration-color: var(--sl-color-accent-high);
+}
+:root[data-theme='dark'] .sl-markdown-content a:hover {
+  color: var(--sl-color-accent);
+  text-decoration-color: var(--sl-color-accent);
+}

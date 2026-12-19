@@ -402,8 +402,9 @@ govulncheck ./...
 CGO_ENABLED=0 go build -o aibutler .
 ```
 
-The documentation website (docs.aibutler.dev) lives in a separate repository
-and is built with Astro + Starlight. See
+The landing page (aibutler.dev) and documentation site (docs.aibutler.dev)
+live in [`website/`](website/) in this repository, built with Astro + Starlight
+(`cd website && npm install && npm run build`). See
 [CONTRIBUTING.md](CONTRIBUTING.md) for how docs changes flow to the site.
 
 ---
