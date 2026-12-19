@@ -214,9 +214,11 @@ type ToolInfo struct {
 	Annotations  json.RawMessage `json:"annotations,omitempty"`
 }
 
-// ToolListResult is the response to tools/list.
+// ToolListResult is the response to tools/list. NextCursor is non-empty when
+// the server paginates; clients must request the next page with cursor.
 type ToolListResult struct {
-	Tools []ToolInfo `json:"tools"`
+	Tools      []ToolInfo `json:"tools"`
+	NextCursor string     `json:"nextCursor,omitempty"`
 }
 
 // RequestMeta carries per-request MCP metadata. A progressToken opts the call
@@ -455,7 +457,32 @@ type ResourceInfo struct {
 
 // ResourceListResult is the response to resources/list.
 type ResourceListResult struct {
-	Resources []ResourceInfo `json:"resources"`
+	Resources  []ResourceInfo `json:"resources"`
+	NextCursor string         `json:"nextCursor,omitempty"`
+}
+
+// ResourceTemplate describes a parameterized resource URI exposed by a server
+// (e.g. clarifyprompt://platforms/{category}/{id}). Clients instantiate the
+// template and then read the concrete URI.
+type ResourceTemplate struct {
+	URITemplate string `json:"uriTemplate"`
+	Name        string `json:"name"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	MimeType    string `json:"mimeType,omitempty"`
+}
+
+// ResourceTemplateListResult is the response to resources/templates/list.
+type ResourceTemplateListResult struct {
+	ResourceTemplates []ResourceTemplate `json:"resourceTemplates"`
+	NextCursor        string             `json:"nextCursor,omitempty"`
+}
+
+// CancelledParams is the payload of notifications/cancelled (client → server)
+// telling a server to stop work on an in-flight request.
+type CancelledParams struct {
+	RequestID int    `json:"requestId"`
+	Reason    string `json:"reason,omitempty"`
 }
 
 // ResourceReadParams is the request payload for resources/read.

@@ -155,6 +155,29 @@ type MCPServerConfig struct {
 	Args     []string          `yaml:"args"`
 	Env      map[string]string `yaml:"env"`
 	VaultEnv map[string]string `yaml:"vault_env"` // vault_key → env_var_name
+
+	// Transport selects the MCP transport: "stdio" (default) or "http"
+	// (Streamable HTTP — e.g. ClarifyPrompt's streamable-http mode).
+	Transport string `yaml:"transport"`
+	// URL is the MCP endpoint for transport=http (e.g. http://127.0.0.1:3000/mcp).
+	URL string `yaml:"url"`
+	// Headers are sent on every HTTP request. Use VaultHeaders or
+	// BearerTokenKey for secrets instead of writing them here.
+	Headers map[string]string `yaml:"headers"`
+	// VaultHeaders maps a vault key to a header name; the stored value is sent
+	// verbatim as that header.
+	VaultHeaders map[string]string `yaml:"vault_headers"`
+	// BearerTokenKey is a vault key sent as "Authorization: Bearer <value>".
+	BearerTokenKey string `yaml:"bearer_token_key"`
+	// CallTimeout bounds one tools/call when the caller sets no deadline
+	// (default 60s). Slow servers (ClarifyPrompt compose_prompt on a local
+	// model) should raise it, e.g. "5m".
+	CallTimeout time.Duration `yaml:"call_timeout"`
+	// Repo is the GitHub repository (owner/name) to watch for upstream
+	// changes. When set, AI Butler checks it daily, diffs the MCP tool
+	// surface, refreshes tools, and notifies you of changes that may need
+	// attention (e.g. repo: LumabyteCo/clarifyprompt-mcp).
+	Repo string `yaml:"repo"`
 }
 
 // MCPConfig holds MCP client settings.

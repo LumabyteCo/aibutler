@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
 )
@@ -24,7 +25,13 @@ type ServerConfig struct {
 	Command   string
 	Args      []string
 	Env       map[string]string
-	Transport string // "stdio" (default)
+	Transport string // "stdio" (default) or "http" (Streamable HTTP)
+	URL       string // required for the http transport
+	Headers   map[string]string
+	// CallTimeout bounds a single tools/call when the caller's context has
+	// no deadline. Zero uses the 60s default; slow servers (ClarifyPrompt's
+	// compose_prompt with a local model) should raise it.
+	CallTimeout time.Duration
 }
 
 type serverConn struct {
@@ -184,7 +191,19 @@ func (c *Client) installHandlers(name string, t Transport) {
 					h(name, p)
 				}
 			case "notifications/tools/list_changed":
-				log.Printf("mcp: %s reports tools/list_changed", name)
+				log.Printf("mcp: %s reports tools/list_changed — refreshing", name)
+				// Refresh off the notification worker so the stream keeps
+				// draining. New/renamed/removed tools land in the registry
+				// without a restart.
+				go func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+					defer cancel()
+					if _, err := c.RefreshAndRegister(ctx, name); err != nil {
+						log.Printf("mcp: %s tool refresh after list_changed failed: %v", name, err)
+					}
+				}()
+			case "notifications/resources/list_changed":
+				log.Printf("mcp: %s reports resources/list_changed", name)
 			}
 		},
 	})
@@ -247,6 +266,9 @@ func (c *Client) connectLocked(ctx context.Context, name string, t Transport, cf
 		return fmt.Errorf("mcp: %s requested unsupported protocol version %q (client supports %v)",
 			name, negotiated, SupportedProtocolVersions)
 	}
+	if setter, ok := t.(interface{ SetProtocolVersion(string) }); ok {
+		setter.SetProtocolVersion(negotiated)
+	}
 
 	// 3. Tell the server the handshake is complete. Required by the MCP
 	//    lifecycle before normal requests; notifications carry no id and get
@@ -255,28 +277,16 @@ func (c *Client) connectLocked(ctx context.Context, name string, t Transport, cf
 		return fmt.Errorf("mcp: initialized notification %s: %w", name, err)
 	}
 
-	// 4. Discover tools.
-	toolsResp, err := t.Send(ctx, JSONRPCRequest{
-		JSONRPC: "2.0",
-		ID:      c.nextRequestID(),
-		Method:  "tools/list",
-	})
+	// 4. Discover tools (following nextCursor pagination to the end).
+	tools, err := c.listAllTools(ctx, t)
 	if err != nil {
 		return fmt.Errorf("mcp: tools/list %s: %w", name, err)
-	}
-	if toolsResp.Error != nil {
-		return fmt.Errorf("mcp: tools/list %s: %s", name, toolsResp.Error.Message)
-	}
-
-	var toolList ToolListResult
-	if err := json.Unmarshal(toolsResp.Result, &toolList); err != nil {
-		return fmt.Errorf("mcp: parse tools %s: %w", name, err)
 	}
 
 	c.servers[name] = &serverConn{
 		name:            name,
 		transport:       t,
-		tools:           toolList.Tools,
+		tools:           tools,
 		cfg:             cfg,
 		protocolVersion: negotiated,
 		serverInfo:      initResult.ServerInfo,
@@ -286,14 +296,23 @@ func (c *Client) connectLocked(ctx context.Context, name string, t Transport, cf
 	return nil
 }
 
-// Connect starts a stdio transport and connects to a server.
+// Connect opens the configured transport and connects to a server.
+// Transport defaults to stdio; "http"/"streamable-http" uses Streamable HTTP.
 func (c *Client) Connect(ctx context.Context, cfg ServerConfig) error {
-	var envSlice []string
-	for k, v := range cfg.Env {
-		envSlice = append(envSlice, k+"="+v)
+	var t Transport
+	var err error
+	switch strings.ToLower(strings.TrimSpace(cfg.Transport)) {
+	case "", "stdio":
+		var envSlice []string
+		for k, v := range cfg.Env {
+			envSlice = append(envSlice, k+"="+v)
+		}
+		t, err = NewStdioTransport(cfg.Command, cfg.Args, envSlice)
+	case "http", "streamable-http", "streamable_http":
+		t, err = NewHTTPTransport(cfg.URL, cfg.Headers, nil)
+	default:
+		return fmt.Errorf("mcp: server %q: unknown transport %q (use stdio or http)", cfg.Name, cfg.Transport)
 	}
-
-	t, err := NewStdioTransport(cfg.Command, cfg.Args, envSlice)
 	if err != nil {
 		return err
 	}
@@ -358,25 +377,69 @@ func (c *Client) RefreshTools(ctx context.Context, serverName string) ([]ToolInf
 		return nil, fmt.Errorf("mcp: server %q not connected", serverName)
 	}
 
-	resp, err := conn.transport.Send(ctx, JSONRPCRequest{
-		JSONRPC: "2.0",
-		ID:      c.nextRequestID(),
-		Method:  "tools/list",
-	})
+	tools, err := c.listAllTools(ctx, conn.transport)
 	if err != nil {
 		return nil, fmt.Errorf("mcp: refresh tools %s: %w", serverName, err)
 	}
-	if resp.Error != nil {
-		return nil, fmt.Errorf("mcp: refresh tools %s: %s", serverName, resp.Error.Message)
-	}
+	conn.tools = tools
+	return tools, nil
+}
 
-	var toolList ToolListResult
-	if err := json.Unmarshal(resp.Result, &toolList); err != nil {
-		return nil, fmt.Errorf("mcp: parse refreshed tools %s: %w", serverName, err)
+// RefreshAndRegister refreshes a server's tool list and re-registers it with
+// the local tool registry (same hook Reconnect uses). Called when the server
+// sends notifications/tools/list_changed.
+func (c *Client) RefreshAndRegister(ctx context.Context, serverName string) ([]ToolInfo, error) {
+	tools, err := c.RefreshTools(ctx, serverName)
+	if err != nil {
+		return nil, err
 	}
+	c.hmu.RLock()
+	hook := c.reRegister
+	c.hmu.RUnlock()
+	if hook != nil {
+		hook(serverName)
+	}
+	return tools, nil
+}
 
-	conn.tools = toolList.Tools
-	return toolList.Tools, nil
+// listAllTools fetches every page of tools/list. Callers must hold c.mu (or be
+// in connectLocked, which owns the connection exclusively).
+func (c *Client) listAllTools(ctx context.Context, t Transport) ([]ToolInfo, error) {
+	var all []ToolInfo
+	cursor := ""
+	seen := map[string]bool{}
+	for page := 0; page < 100; page++ {
+		var params interface{}
+		if cursor != "" {
+			params = map[string]string{"cursor": cursor}
+		}
+		resp, err := t.Send(ctx, JSONRPCRequest{
+			JSONRPC: "2.0",
+			ID:      c.nextRequestID(),
+			Method:  "tools/list",
+			Params:  params,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if resp.Error != nil {
+			return nil, fmt.Errorf("%s", resp.Error.Message)
+		}
+		var toolList ToolListResult
+		if err := json.Unmarshal(resp.Result, &toolList); err != nil {
+			return nil, fmt.Errorf("parse tools: %w", err)
+		}
+		all = append(all, toolList.Tools...)
+		if toolList.NextCursor == "" {
+			return all, nil
+		}
+		if seen[toolList.NextCursor] {
+			return nil, fmt.Errorf("tools/list pagination loop at cursor %q", toolList.NextCursor)
+		}
+		seen[toolList.NextCursor] = true
+		cursor = toolList.NextCursor
+	}
+	return nil, fmt.Errorf("tools/list pagination exceeded 100 pages")
 }
 
 // Disconnect closes the connection to a named server.
@@ -433,17 +496,68 @@ func (c *Client) Servers() []string {
 	return names
 }
 
-// ListResources returns the resources a server exposes.
+// ListResources returns the resources a server exposes (all pages).
 func (c *Client) ListResources(ctx context.Context, serverName string) ([]ResourceInfo, error) {
-	resp, err := c.request(ctx, serverName, "resources/list", nil)
-	if err != nil {
-		return nil, err
+	var all []ResourceInfo
+	cursor := ""
+	seen := map[string]bool{}
+	for page := 0; page < 100; page++ {
+		var params interface{}
+		if cursor != "" {
+			params = map[string]string{"cursor": cursor}
+		}
+		resp, err := c.request(ctx, serverName, "resources/list", params)
+		if err != nil {
+			return nil, err
+		}
+		var out ResourceListResult
+		if err := json.Unmarshal(resp, &out); err != nil {
+			return nil, fmt.Errorf("mcp: parse resources %s: %w", serverName, err)
+		}
+		all = append(all, out.Resources...)
+		if out.NextCursor == "" {
+			return all, nil
+		}
+		if seen[out.NextCursor] {
+			return nil, fmt.Errorf("mcp: resources/list pagination loop at cursor %q", out.NextCursor)
+		}
+		seen[out.NextCursor] = true
+		cursor = out.NextCursor
 	}
-	var out ResourceListResult
-	if err := json.Unmarshal(resp, &out); err != nil {
-		return nil, fmt.Errorf("mcp: parse resources %s: %w", serverName, err)
+	return nil, fmt.Errorf("mcp: resources/list pagination exceeded 100 pages")
+}
+
+// ListResourceTemplates returns parameterized resource templates (all pages).
+// Servers without resources/templates/list answer method-not-found; callers
+// should treat that as "no templates".
+func (c *Client) ListResourceTemplates(ctx context.Context, serverName string) ([]ResourceTemplate, error) {
+	var all []ResourceTemplate
+	cursor := ""
+	seen := map[string]bool{}
+	for page := 0; page < 100; page++ {
+		var params interface{}
+		if cursor != "" {
+			params = map[string]string{"cursor": cursor}
+		}
+		resp, err := c.request(ctx, serverName, "resources/templates/list", params)
+		if err != nil {
+			return nil, err
+		}
+		var out ResourceTemplateListResult
+		if err := json.Unmarshal(resp, &out); err != nil {
+			return nil, fmt.Errorf("mcp: parse resource templates %s: %w", serverName, err)
+		}
+		all = append(all, out.ResourceTemplates...)
+		if out.NextCursor == "" {
+			return all, nil
+		}
+		if seen[out.NextCursor] {
+			return nil, fmt.Errorf("mcp: resources/templates/list pagination loop at cursor %q", out.NextCursor)
+		}
+		seen[out.NextCursor] = true
+		cursor = out.NextCursor
 	}
-	return out.Resources, nil
+	return nil, fmt.Errorf("mcp: resources/templates/list pagination exceeded 100 pages")
 }
 
 // ReadResource fetches the contents of a resource by URI.
@@ -499,9 +613,17 @@ const connectTimeout = 30 * time.Second
 // needlessly restart the subprocess.
 func (c *Client) Call(ctx context.Context, serverName, toolName string, args json.RawMessage) (*ToolCallResult, error) {
 	// Apply a default timeout if the caller's context is open-ended.
+	// Servers may raise it (ClarifyPrompt compose_prompt with a local model
+	// can run for minutes).
 	if _, ok := ctx.Deadline(); !ok {
+		timeout := defaultCallTimeout
+		c.mu.RLock()
+		if conn, ok := c.servers[serverName]; ok && conn.cfg.CallTimeout > 0 {
+			timeout = conn.cfg.CallTimeout
+		}
+		c.mu.RUnlock()
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, defaultCallTimeout)
+		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
 
@@ -567,6 +689,15 @@ func (c *Client) callOnce(ctx context.Context, serverName, toolName string, args
 		Params:  params,
 	})
 	if err != nil {
+		// Tell the server to abort (MCP cancellation). Without this a long
+		// tool call keeps burning CPU/model tokens after the caller gave up.
+		if ctx.Err() != nil {
+			nctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = conn.transport.Notify(nctx, "notifications/cancelled", CancelledParams{
+				RequestID: id, Reason: ctx.Err().Error(),
+			})
+			cancel()
+		}
 		return nil, fmt.Errorf("mcp: call %s.%s: %w", serverName, toolName, err)
 	}
 	if resp.Error != nil {

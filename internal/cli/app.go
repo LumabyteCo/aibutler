@@ -510,11 +510,35 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 				}
 			}
 
+			// HTTP headers: static values, vault-backed headers, then a
+			// bearer token from the vault.
+			headers := make(map[string]string, len(srv.Headers)+len(srv.VaultHeaders)+1)
+			for hk, hv := range srv.Headers {
+				headers[hk] = hv
+			}
+			for vaultKey, headerName := range srv.VaultHeaders {
+				if cred, err := v.Get(ctx, vaultKey); err == nil && len(cred.Value) > 0 {
+					headers[headerName] = string(cred.Value)
+				} else {
+					log.Printf("mcp: vault_headers: %s not found for %s (header %s)", vaultKey, srv.Name, headerName)
+				}
+			}
+			if srv.BearerTokenKey != "" {
+				if cred, err := v.Get(ctx, srv.BearerTokenKey); err == nil && len(cred.Value) > 0 {
+					headers["Authorization"] = "Bearer " + string(cred.Value)
+				} else {
+					log.Printf("mcp: bearer_token_key: %s not found for %s", srv.BearerTokenKey, srv.Name)
+				}
+			}
 			mcpCfg := mcp.ServerConfig{
-				Name:    srv.Name,
-				Command: srv.Command,
-				Args:    srv.Args,
-				Env:     env,
+				Name:        srv.Name,
+				Command:     srv.Command,
+				Args:        srv.Args,
+				Env:         env,
+				Transport:   srv.Transport,
+				URL:         srv.URL,
+				Headers:     headers,
+				CallTimeout: srv.CallTimeout,
 			}
 			if err := mcpClient.Connect(ctx, mcpCfg); err != nil {
 				log.Printf("mcp: failed to connect to %s: %v", srv.Name, err)
