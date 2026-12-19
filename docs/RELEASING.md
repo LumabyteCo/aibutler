@@ -107,9 +107,11 @@ Run these before merging the release PR, and let the full GitHub CI matrix
 workflow) confirm them on the PR:
 
 ```bash
-# Formatting and static checks
-gofmt -l cmd internal main.go
+# Formatting and static checks (matches the CI lint job)
+gofmt -l $(git ls-files '*.go')
 go vet ./...
+go mod verify
+go mod tidy -diff
 
 # Full race-enabled test suite
 go test ./... -race -count=1 -timeout=15m
