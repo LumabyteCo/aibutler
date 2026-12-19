@@ -572,6 +572,7 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 				BindAddress:   cfg.Configurations.Web.BindAddress,
 				MaxUploadSize: cfg.Configurations.Web.MaxUploadSize * 1024 * 1024,
 				Pipeline:      app.MediaPipeline,
+				Version:       Version,
 			}
 			wa := webchat.New(webCfg)
 			wa.SetNotificationStore(app.Notifications)

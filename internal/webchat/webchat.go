@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"log"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,8 +21,9 @@ import (
 type Config struct {
 	Port           int
 	BindAddress    string
-	MaxUploadSize  int64 // bytes
-	MaxConnections int   // max concurrent WebSocket connections (0 = 100 default)
+	MaxUploadSize  int64  // bytes
+	MaxConnections int    // max concurrent WebSocket connections (0 = 100 default)
+	Version        string // displayed in the sidebar footer and Settings → About
 	Pipeline       *media.Pipeline
 	ExtraHandlers  map[string]http.Handler // Additional route prefixes to mount (e.g., "/api/dashboard/" -> handler)
 	AllowedOrigins []string                // extra WebSocket origin host patterns (e.g. "localhost:5173") beyond same-host/loopback
@@ -208,8 +211,13 @@ func (a *Adapter) handleIndex(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
+	version := a.cfg.Version
+	if version == "" {
+		version = "0.0.0-dev"
+	}
+	rendered := strings.ReplaceAll(string(data), "{{VERSION}}", html.EscapeString(version))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write(data)
+	_, _ = io.WriteString(w, rendered)
 }
 
 // wsAcceptOptions builds the WebSocket origin policy.
