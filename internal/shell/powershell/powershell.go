@@ -175,20 +175,61 @@ var statementChainingChars = []string{
 	";",    // statement separator
 	"|",    // pipeline
 	"&",    // call operator / background (covers && too)
-	"`",    // backtick: line continuation / escape, can hide separators
-	"$(",   // sub-expression
 	"@(",   // array sub-expression
+	"(",    // parenthesized nested command/expression (unquoted only — see below)
 	"\n",   // newline statement separator
 	"\r",   // carriage-return separator
 	"\x00", // NUL — defensive
 }
 
+// expandableChars are dangerous anywhere EXCEPT inside single quotes:
+// $(...) is evaluated inside PowerShell's expandable double-quoted strings
+// too, and a backtick is the escape character, so it can change where a
+// string ends. Single-quoted strings are inert for both.
+var expandableChars = []string{"$(", "`"}
+
 // statementChainingChar returns the first chaining metacharacter found
-// in the command, or "" if the command is a single simple statement.
+// OUTSIDE a quoted string, or "" if the command is a single simple statement.
+//
+// A plain substring search cannot tell `ls (Start-Process calc)` from
+// `ls "C:\Program Files (x86)"`: the first runs a nested command while the
+// argument is evaluated, the second is an ordinary Windows path. Tracking
+// quotes lets the guard reject unquoted sub-expressions without breaking
+// legitimate quoted paths — and stops treating separators inside a quoted
+// argument as chaining, which the substring version over-rejected.
 func statementChainingChar(command string) string {
-	for _, c := range statementChainingChars {
-		if strings.Contains(command, c) {
-			return c
+	inSingle, inDouble := false, false
+	for i := 0; i < len(command); i++ {
+		c := command[i]
+		switch {
+		case c == '\'' && !inDouble:
+			inSingle = !inSingle
+			continue
+		case c == '"' && !inSingle:
+			inDouble = !inDouble
+			continue
+		}
+		if !inSingle {
+			// $(...) expands inside double quotes too; backtick escapes.
+			if bad := prefixAny(command[i:], expandableChars); bad != "" {
+				return bad
+			}
+		}
+		if inSingle || inDouble {
+			continue
+		}
+		if bad := prefixAny(command[i:], statementChainingChars); bad != "" {
+			return bad
+		}
+	}
+	return ""
+}
+
+// prefixAny returns the first member of set that is a prefix of s, or "".
+func prefixAny(s string, set []string) string {
+	for _, bad := range set {
+		if strings.HasPrefix(s, bad) {
+			return bad
 		}
 	}
 	return ""

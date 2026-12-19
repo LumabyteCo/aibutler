@@ -636,7 +636,15 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 		if token == "" {
 			log.Printf("iot: adapter=homeassistant but no homeassistant_token in vault — run: aibutler vault set homeassistant_token <long-lived-token>; falling back to stub")
 			iotAdapter = iot.NewStubAdapter()
+		} else if warning, urlErr := iot.ValidateInstanceURL(cfg.Configurations.IoT.HAURL, cfg.Configurations.IoT.HAAllowInsecureHTTP); urlErr != nil {
+			// Refuse to send the long-lived token somewhere unsafe rather
+			// than silently degrading the user's security posture.
+			log.Printf("iot: %v — falling back to stub", urlErr)
+			iotAdapter = iot.NewStubAdapter()
 		} else {
+			if warning != "" {
+				log.Printf("iot: %s", warning)
+			}
 			policy := make(map[string]iot.Tier, len(cfg.Configurations.IoT.HATierPolicy))
 			for k, t := range cfg.Configurations.IoT.HATierPolicy {
 				policy[k] = iot.Tier(t)
@@ -845,6 +853,7 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 		dbusAllowlist = mergeAllowlists(dbuspkg.DefaultAllowlist(), psAllowlist)
 	}
 	asExec := aspkg.NewExecutor(asAllowlist)
+	asExec.SetAllowJXA(cfg.Configurations.Security.AppleScript.AllowJXA)
 	asExec.SetRecorder(actionRecorder)
 	aspkg.RegisterAppleScriptTool(ftReg, asExec)
 	scutRunner := scutpkg.NewRunner(scutAllowlist)

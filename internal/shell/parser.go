@@ -58,6 +58,20 @@ func Validate(prog *syntax.File) error {
 			validationErr = fmt.Errorf("process substitution not allowed")
 			return false
 
+		case *syntax.Redirect:
+			// The allowlist only sees the first command word, so an
+			// allowlisted `echo`/`cat` could otherwise write to any path the
+			// user can write to. Output is captured and returned by the tool;
+			// file creation belongs to file.write, which is workspace-bounded.
+			validationErr = fmt.Errorf("redirection (%s) not allowed — output is captured and returned; use file.write to create files", n.Op.String())
+			return false
+
+		case *syntax.CallExpr:
+			if err := validateCallArgs(n); err != nil {
+				validationErr = err
+				return false
+			}
+
 		case *syntax.Word:
 			for _, part := range n.Parts {
 				if lit, ok := part.(*syntax.Lit); ok {
@@ -89,6 +103,28 @@ func ExtractCommandName(prog *syntax.File) string {
 
 func containsGlob(s string) bool {
 	return strings.ContainsAny(s, "*?[")
+}
+
+// validateCallArgs rejects argument-level execution and deletion primitives
+// that a first-command allowlist cannot see.
+//
+// `find` is allowlisted by default for searching, but `find ... -exec rm {} +`
+// runs an arbitrary command and `-delete` removes files. Neither is visible
+// to a check that only looks at the first word.
+func validateCallArgs(call *syntax.CallExpr) error {
+	if len(call.Args) == 0 {
+		return nil
+	}
+	if wordToString(call.Args[0]) != "find" {
+		return nil
+	}
+	for _, arg := range call.Args[1:] {
+		switch v := wordToString(arg); v {
+		case "-exec", "-execdir", "-ok", "-okdir", "-delete":
+			return fmt.Errorf("find %s not allowed — it executes another command or deletes files outside the allowlisted search", v)
+		}
+	}
+	return nil
 }
 
 func wordToString(w *syntax.Word) string {
