@@ -33,20 +33,21 @@ Multiple authentication methods, stackable:
 - **TOTP 2FA** (RFC 6238, 30-second codes)
 - **OIDC SSO** (OpenID Connect with PKCE)
 - **FIDO2/WebAuthn** (hardware security keys, P-256 ECDSA)
+- **Local HTTP API bearer token** (`butler_http_token`) for `/mcp/v2`, `/api/vscode/`, and `/api/setup/` once configured, with JSON content-type and origin checks
 
 ### Network Security
 - SSRF protection — blocks requests to private/internal IP ranges (127.x, 10.x, 169.254.x, etc.)
-- Rate limiting on all external endpoints (100 req/min default)
+- Rate limiting on authentication attempts and the A2A server (100 req/min default), plus per-capability sliding-window limits
 - A2A server binds to localhost by default
-- TLS support for internet-facing deployments
-- IP allowlist for dashboard access
+- TLS for internet-facing webchat with operator-provided cert/key files (use a hardened reverse proxy; built-in ACME/password+TOTP remains roadmap)
+- Optional IP allowlist for internet-facing webchat
 
 ### Plugin Sandbox
 WASM plugins run in an Extism sandbox:
 - No filesystem access without explicit grants
 - No network access without explicit grants
 - Capability-gated credential access (`credential.read:<key>`)
-- Static analysis of plugin manifests before loading
+- Plugin manifest scanning and periodic rescans for risky imports
 - Per-plugin audit trail
 
 ## Security Audit
