@@ -64,11 +64,11 @@ redaction) and [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) for dependencies.
 |---|---|
 | `govulncheck ./...` (Go 1.27.5) | **0 vulnerabilities** |
 | `go vet ./...` | clean |
-| `go test ./... -race` | green (2,373 tests, 145 packages) |
+| `go test ./... -race` | green (2,381 tests, 145 packages) |
 | gosec (v2, `./...`) | 215 findings: 30 high, 92 medium, 93 low (2026-12-19) |
 | gosec high-severity review | all 30 traced to validated paths or benign conversions — see triage below |
 | CI | build matrix (darwin/linux/windows), race tests, integration, Tier 3/4 live Linux, govulncheck, docs-count guard, website build |
-| Release artifacts | per-archive CycloneDX SBOMs + checksums; GoReleaser v2 via tag-triggered draft workflow |
+| Release artifacts | per-archive CycloneDX SBOMs + checksums, keyless cosign signature bundle, SLSA build provenance attestations; GoReleaser v2 via tag-triggered draft workflow; get.aibutler.dev installers verify signature + SHA-256 |
 | Dependency policy | 12 direct dependencies; Dependabot + weekly govulncheck (failure opens an issue) |
 
 ### gosec high-severity triage (snapshot 2026-12-19)

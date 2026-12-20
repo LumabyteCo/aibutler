@@ -9,7 +9,13 @@ This is a screenshot-driven walkthrough. Follow it top-to-bottom and you'll have
 
 ## Step 1 — Install
 
-Clone the repo and build the binary. No CGO, no Docker, no Postgres — one `go build` and you have the whole thing.
+The fastest path is the signed one-line installer (macOS / Linux), which verifies the cosign signature and SHA-256, installs a user-local binary without sudo, and runs `aibutler up`:
+
+```bash
+curl -fsSL https://get.aibutler.dev | sh
+```
+
+Prefer building from source? No CGO, no Docker, no Postgres — one `go build` and you have the whole thing:
 
 ```bash
 git clone https://github.com/LumabyteCo/aibutler.git

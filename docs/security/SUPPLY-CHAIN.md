@@ -1,6 +1,6 @@
 # Supply Chain Security
 
-**Date:** 2026-12-19
+**Date:** 2026-12-20
 **Scope:** Dependency management, build integrity, vulnerability scanning, release artifacts
 
 ## Overview
@@ -82,15 +82,56 @@ go mod tidy -diff
 - No build-time code generation that varies between environments
 - CI builds match local builds
 
-### Binary Verification
+### Binary Verification and Signed Releases
 
 - Release binaries include version information via
   `-ldflags -X github.com/LumabyteCo/aibutler/internal/cli.Version={{.Version}}`
-- SHA-256 checksums are published alongside releases (`checksums.txt`)
+- SHA-256 checksums are published alongside releases (`checksums.txt`),
+  covering every archive and SBOM.
+- **Cosign keyless signing.** `.github/workflows/release.yml` signs
+  `checksums.txt` with `cosign sign-blob` using GitHub Actions OIDC (no
+  long-lived signing key) and uploads `checksums.txt.sigstore.json` (Sigstore
+  bundle with Fulcio certificate + transparency-log proof) to the draft
+  release. The workflow verifies the signature before upload; the expected
+  certificate identity is exactly
+  `https://github.com/LumabyteCo/aibutler/.github/workflows/release.yml@refs/tags/<tag>`
+  with OIDC issuer `https://token.actions.githubusercontent.com`. The
+  workflow refuses to run from a branch ref so the tag-bound identity holds.
+- **SLSA build provenance.** The same workflow generates GitHub artifact
+  attestations (`actions/attest-build-provenance` v4) for every archive, SBOM,
+  `checksums.txt`, and `checksums.txt.sigstore.json`, retrievable with
+  `gh attestation verify <artifact> --repo LumabyteCo/aibutler`.
 - Release archives are built by `.github/workflows/release.yml` (GoReleaser
-  v2) on `v*` tags; `workflow_dispatch` can re-run an existing tag (for
-  example after a transient runner failure)
-- Releases are created as **drafts** for asset/SBOM review before publishing
+  v2) on `v*` tags; `workflow_dispatch` can re-run an existing tag from that
+  tag ref (`gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z`).
+- Releases are created as **drafts** for asset/SBOM/signature/attestation
+  review before publishing.
+- **One-line installer.** `https://get.aibutler.dev` serves
+  `website/public/install.sh` (and `/install.ps1` for Windows) through a Vercel
+  host rewrite. The installers verify the cosign signature on
+  `checksums.txt`, then verify the downloaded archive's SHA-256 against the
+  signed checksums, extract the native binary into a user-local directory
+  (no sudo/admin), and run `aibutler up`. If `cosign` is not on `PATH`, the
+  installer downloads a pinned cosign `v3.1.7` asset and verifies it against
+  SHA-256 hashes hard-coded in the script before execution. The installer
+  fails closed on unsigned releases or any signature/checksum mismatch.
+
+#### Verifying a release manually
+
+```bash
+# Verify the signed checksums file (identity is bound to the release tag).
+cosign verify-blob \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity "https://github.com/LumabyteCo/aibutler/.github/workflows/release.yml@refs/tags/v0.9.0" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  checksums.txt
+
+# Verify the archive checksum.
+sha256sum -c checksums.txt --ignore-missing
+
+# Verify the SLSA build provenance attestation.
+gh attestation verify aibutler_0.9.0_linux_amd64.tar.gz --repo LumabyteCo/aibutler
+```
 
 ## Incident Response
 
@@ -115,8 +156,7 @@ go version -m ./aibutler
 
 This lists all compiled-in dependencies with their exact versions.
 
-## Planned hardening
+## Remaining hardening
 
-- **SLSA Level 3 provenance** on all release binaries
-- **cosign-signed binaries** with transparency-log entries
 - **Reproducible-build attestations** for release artifacts
+- **Homebrew formula** with signed bottles/release verification

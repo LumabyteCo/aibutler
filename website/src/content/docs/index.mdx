@@ -73,6 +73,7 @@ We're shipping **honest labels** instead of marketing. Here's exactly what's pro
 - **Three-tier config system** — Settings / Configurations / Options
 - **Per-project BUTLER.md** instruction files
 - **Single-binary distribution** — zero CGO, cross-compiles to any Go platform
+- **Signed one-line installer** — `get.aibutler.dev` verifies cosign keyless signatures + SHA-256 and installs a user-local binary (no sudo) before running `aibutler up`
 
 ### Beta — code complete, needs real-world validation
 
@@ -123,7 +124,7 @@ AI Butler acts on your computer through a tiered automation model, preferring th
 - **Advanced TTS** (ElevenLabs adapter)
 - **Internet mode** with autocert TLS + password + TOTP
 - **PWA** (installable web app)
-- **Homebrew formula**, SLSA Level 3 provenance, cosign binary signing
+- **Homebrew formula**
 - **14-language i18n** (including Arabic RTL, CJK)
 - **External security audit** + bug bounty program
 
@@ -131,7 +132,7 @@ AI Butler acts on your computer through a tiered automation model, preferring th
 
 |   |   |
 |---|---|
-| **Tests passing** (race-free) | 2,373 |
+| **Tests passing** (race-free) | 2,381 |
 | **Go packages** | 143 |
 | **SQLite tables** | 79 |
 | **Internal security audit passes** | 59 |
@@ -142,15 +143,13 @@ AI Butler acts on your computer through a tiered automation model, preferring th
 | **AI providers wired** | 6+ (Claude, Ollama, Ollama Cloud ready; others beta) |
 | **License** | Apache 2.0 |
 
-## Get started in 3 commands
+## Get started in one command
 
 ```bash
-git clone https://github.com/LumabyteCo/aibutler.git
-cd aibutler && CGO_ENABLED=0 go build -o aibutler .
-./aibutler vault set anthropic_api_key sk-ant-... && ./aibutler start
+curl -fsSL https://get.aibutler.dev | sh
 ```
 
-Then open the **handoff link** printed in the terminal (`http://127.0.0.1:3377/auth/handoff?code=…`). It sets a local session cookie and finishes first-run onboarding — that's it, you're chatting with your own personal AI in under a minute. (Opening `http://localhost:3377` directly returns `401` by default.)
+The signed installer verifies the release (cosign keyless signature + SHA-256), installs `aibutler` into `~/.local/bin` without sudo, and runs `aibutler up` — which provisions local Ollama/models if needed, starts the loopback WebChat, and opens the browser handoff link for onboarding. Windows: `irm https://get.aibutler.dev/install.ps1 | iex`. Prefer building from source? `git clone https://github.com/LumabyteCo/aibutler.git && cd aibutler && CGO_ENABLED=0 go build -o aibutler .`
 
 ### Prefer a guided walkthrough with screenshots?
 

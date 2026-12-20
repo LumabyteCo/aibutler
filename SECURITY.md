@@ -116,15 +116,14 @@ All auth methods are implemented and pass unit tests. Real-world validation in p
 - **`go vet ./...` clean** — zero vet warnings.
 - **gosec v2** — 215 findings: 30 high-severity, all triaged as validated paths or benign conversions (evidence snapshot 2026-12-19). Full triage and the auditor hand-off live in [docs/security/AUDIT-READINESS.md](docs/security/AUDIT-READINESS.md).
 - **Integration tests** cover the full agent loop, capability enforcement, channel adapters, and auth flows.
-- **Release artifacts** carry per-archive CycloneDX SBOMs and SHA-256 checksums via the tag-driven draft release workflow.
+- **Release artifacts** carry per-archive CycloneDX SBOMs, SHA-256 checksums, a keyless **cosign** signature bundle (`checksums.txt.sigstore.json`), and **SLSA build provenance** attestations via the tag-driven draft release workflow. The `get.aibutler.dev` installers verify the cosign signature (tag-bound workflow identity) and archive SHA-256 before installing a user-local binary and running `aibutler up` — no sudo/admin.
 
 ### Planned (before v1.0)
 
 - **External third-party security audit** — readiness package and gosec triage are published in [docs/security/AUDIT-READINESS.md](docs/security/AUDIT-READINESS.md); the independent report will be published when complete
 - **Bug bounty program** — scope, rewards, and rules published alongside the audit
-- **SLSA Level 3 provenance** on all release binaries
-- **cosign-signed binaries** with transparency log
 - **Reproducible-build attestations** for release artifacts
+- **Homebrew formula** with verified releases
 
 **Important:** The 59 review passes are all internal. They are deep and thorough, but they are not a substitute for an external review. If you're deploying AI Butler in a production environment with sensitive data, please treat it as beta software until the external audit is complete.
 

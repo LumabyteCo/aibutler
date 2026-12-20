@@ -9,6 +9,10 @@
 ## Install
 
 ```bash
+# Signed one-line installer (macOS / Linux; verifies cosign signature + SHA-256)
+curl -fsSL https://get.aibutler.dev | sh
+
+# Or build from source:
 git clone https://github.com/LumabyteCo/aibutler.git
 cd aibutler
 CGO_ENABLED=0 go build -o aibutler .
