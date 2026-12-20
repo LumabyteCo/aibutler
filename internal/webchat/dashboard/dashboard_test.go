@@ -167,6 +167,104 @@ func TestCostsEndpoint(t *testing.T) {
 	}
 }
 
+func costsHandlerWithUsage(t *testing.T, rows ...string) http.Handler {
+	t.Helper()
+	db := testutil.TestDB(t)
+	conn := db.Conn()
+	for _, row := range rows {
+		if _, err := conn.ExecContext(context.Background(), row); err != nil {
+			t.Fatalf("seed token_usage: %v", err)
+		}
+	}
+	d := dashboard.New(conn, &mockRegistry{}, &mockSwarmStore{})
+	return d.Handler()
+}
+
+type costsResponse struct {
+	Costs []struct {
+		Model              string  `json:"model"`
+		Provider           string  `json:"provider"`
+		Local              bool    `json:"local"`
+		CostUSD            float64 `json:"cost_usd"`
+		CloudEquivalentUSD float64 `json:"cloud_equivalent_usd"`
+	} `json:"costs"`
+	Totals struct {
+		APICostUSD              float64 `json:"api_cost_usd"`
+		LocalTokens             int     `json:"local_tokens"`
+		LocalCloudEquivalentUSD float64 `json:"local_cloud_equivalent_usd"`
+		HasLocal                bool    `json:"has_local"`
+		HasPaid                 bool    `json:"has_paid"`
+	} `json:"totals"`
+}
+
+func TestCostsEndpointMarksLocalAndComputesCloudEquivalent(t *testing.T) {
+	handler := costsHandlerWithUsage(t,
+		`INSERT INTO token_usage (timestamp, session_id, model, provider, input_tokens, output_tokens, cost_usd)
+		 VALUES ('2026-12-19T00:00:00Z', 's1', 'qwen2.5:14b', 'local', 1000000, 200000, 0)`,
+		`INSERT INTO token_usage (timestamp, session_id, model, provider, input_tokens, output_tokens, cost_usd)
+		 VALUES ('2026-12-19T00:00:01Z', 's1', 'claude-sonnet-4-6', 'anthropic', 200000, 100000, 0.9)`,
+	)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/dashboard/costs", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	var resp costsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !resp.Totals.HasLocal || !resp.Totals.HasPaid {
+		t.Errorf("totals has_local=%v has_paid=%v, want both true", resp.Totals.HasLocal, resp.Totals.HasPaid)
+	}
+	if resp.Totals.APICostUSD != 0.9 {
+		t.Errorf("api_cost_usd = %v, want 0.9", resp.Totals.APICostUSD)
+	}
+	if resp.Totals.LocalTokens != 1200000 {
+		t.Errorf("local_tokens = %d, want 1200000", resp.Totals.LocalTokens)
+	}
+	// 1M input * $3/M + 0.2M output * $15/M = $6.00.
+	if resp.Totals.LocalCloudEquivalentUSD != 6 {
+		t.Errorf("local_cloud_equivalent_usd = %v, want 6", resp.Totals.LocalCloudEquivalentUSD)
+	}
+	var localFound, paidFound bool
+	for _, c := range resp.Costs {
+		switch c.Provider {
+		case "local":
+			localFound = c.Local && c.CostUSD == 0 && c.CloudEquivalentUSD == 6
+		case "anthropic":
+			paidFound = !c.Local && c.CostUSD == 0.9
+		}
+	}
+	if !localFound || !paidFound {
+		t.Errorf("cost entries = %+v, want local+anthropic entries", resp.Costs)
+	}
+}
+
+func TestCostsEndpointLocalOnly(t *testing.T) {
+	handler := costsHandlerWithUsage(t,
+		`INSERT INTO token_usage (timestamp, session_id, model, provider, input_tokens, output_tokens, cost_usd)
+		 VALUES ('2026-12-19T00:00:00Z', 's1', 'llama3.2:3b', 'local', 100000, 50000, 0)`,
+	)
+	req := httptest.NewRequest(http.MethodGet, "/api/dashboard/costs", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	var resp costsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !resp.Totals.HasLocal || resp.Totals.HasPaid || resp.Totals.APICostUSD != 0 {
+		t.Errorf("totals = %+v, want local-only with zero API cost", resp.Totals)
+	}
+	if resp.Totals.LocalCloudEquivalentUSD <= 0 {
+		t.Errorf("local_cloud_equivalent_usd = %v, want > 0", resp.Totals.LocalCloudEquivalentUSD)
+	}
+}
+
 func TestSwarmRunsEndpoint(t *testing.T) {
 	_, handler := newTestDashboard(t)
 

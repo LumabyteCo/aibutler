@@ -362,6 +362,13 @@ Changes in `main` that haven't been released yet will be tracked here.
 - **Local model provisioning for `aibutler up`.** On a fresh data dir, `up` detects and reuses an existing Ollama or starts a user-level loopback `ollama serve` on a free port (never modifying shared daemons; stopped only when managed by `up`), ensures digest-pinned default models (`llama3.2:3b` chat + `nomic-embed-text:v1.5` embeddings) with streaming pull progress and digest verification, supports `--model` / `--no-models`, and writes a minimal `0600` config (auto mode, WebChat, local models, embedding config). Existing configs are left untouched; Ollama auto-install remains with the signed installer PR. New packages `internal/localmodels` + config bootstrap writer.
 - **`aibutler up` foundation — port/instance/browser plumbing with secure local handoff.** New commands `aibutler up [--port auto|N] [--no-open]`, `status`, `stop`, and `doctor`: `up` starts a detached child if no healthy instance exists, binds the first free port starting at 3377 (bind-first, no probe/bind race), waits for instance-identity-verified health, prints and opens the browser handoff link. Adds single-instance lock + `0600` `instance.json` state in the data dir, `X-Aibutler-Instance` response identity, Host-header validation (DNS-rebinding guard), and a per-run `/auth/handoff` code exchanged for an `HttpOnly; SameSite=Strict` session cookie protecting WebChat/`/ws`/mounted dashboard/setup routes. `stop` only terminates a PID whose lock/identity matches. Design: [docs/cli/AIBUTLER-UP.md](docs/cli/AIBUTLER-UP.md).
 
+### Changed
+
+- **Local models no longer look like a bill.** The header cost pill stays hidden until a paid cloud API model is actually used; the Home tile says "Runs locally / On-device — no API charges" for local-only usage; the Spending panel frames local-only tokens as what they *would have cost on a hosted API* (Claude Sonnet reference rates from the existing estimator, clearly labelled) while showing $0 locally, and marks each local model row "Local · no API charge". `/api/dashboard/costs` now groups by provider and returns per-entry `provider`, `local`, `cloud_equivalent_usd`, plus `totals` (`api_cost_usd`, `local_tokens`, `local_cloud_equivalent_usd`, `has_local`, `has_paid`).
+
+### Fixed
+
+- **WebChat footer and Settings now show the running version.** Both were hard-coded to `v0.1.0`; the server now renders the binary's `Version` (with an `0.0.0-dev` fallback) into the page.
 ---
 
 ## [0.8.0] — 2026-12-19 — Connected Agents: MCP 2025-11-25, ClarifyPrompt watch & offline voice
