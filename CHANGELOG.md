@@ -357,6 +357,10 @@ ships Tiers 0-2 in v0.2; Tier 3 (accessibility tree) and Tier 4
 
 Changes in `main` that haven't been released yet will be tracked here.
 
+### Fixed
+
+- **WebChat footer and Settings now show the running version.** Both were hard-coded to `v0.1.0`; the server now renders the binary's `Version` (with an `0.0.0-dev` fallback) into the page.
+
 ---
 
 ## [0.8.0] — 2026-12-19 — Connected Agents: MCP 2025-11-25, ClarifyPrompt watch & offline voice
