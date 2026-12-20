@@ -597,6 +597,7 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 				AutoPort:      autoPort,
 				InstanceID:    app.instanceID,
 				HandoffToken:  app.handoffToken,
+				Version:       Version,
 			}
 			wa := webchat.New(webCfg)
 			wa.SetNotificationStore(app.Notifications)

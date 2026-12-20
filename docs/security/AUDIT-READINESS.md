@@ -64,7 +64,7 @@ redaction) and [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) for dependencies.
 |---|---|
 | `govulncheck ./...` (Go 1.27.5) | **0 vulnerabilities** |
 | `go vet ./...` | clean |
-| `go test ./... -race` | green (2,336 tests, 144 packages) |
+| `go test ./... -race` | green (2,340 tests, 144 packages) |
 | gosec (v2, `./...`) | 215 findings: 30 high, 92 medium, 93 low (2026-12-19) |
 | gosec high-severity review | all 30 traced to validated paths or benign conversions — see triage below |
 | CI | build matrix (darwin/linux/windows), race tests, integration, Tier 3/4 live Linux, govulncheck, docs-count guard, website build |
