@@ -355,6 +355,9 @@ func CmdDoctor(dataDir string, _ []string, w io.Writer) error {
 		fmt.Fprintf(w, "  Ollama: not reachable at %s (%v) — start Ollama or configure a cloud provider\n", ollamaBase, err)
 	}
 
+	if bin, ok := localmodels.FindRuntimeBinary(dataDir); ok {
+		fmt.Fprintf(w, "  Ollama runtime: %s\n", bin)
+	}
 	if fi, err := os.Stat(instance.LogPath(dataDir)); err == nil {
 		fmt.Fprintf(w, "  Log: %s (%d bytes)\n", instance.LogPath(dataDir), fi.Size())
 	} else {
@@ -363,8 +366,12 @@ func CmdDoctor(dataDir string, _ []string, w io.Writer) error {
 	return nil
 }
 
-// findOllamaBinary is a variable for tests; production uses localmodels.FindBinary.
-var findOllamaBinary = localmodels.FindBinary
+// findOllamaBinary and installOllama are variables for tests; production
+// uses the verified GitHub release installer.
+var (
+	findOllamaBinary = localmodels.FindBinary
+	installOllama    = localmodels.InstallOllama
+)
 
 type managedOllama struct {
 	baseURL        string
@@ -396,9 +403,22 @@ func provisionLocalModels(dataDir, chatModel string, w io.Writer) (*managedOllam
 	if err := client.Reachable(ctx); err == nil {
 		fmt.Fprintf(w, "Ollama: using existing instance at %s\n", base)
 	} else {
-		bin, err := findOllamaBinary()
-		if err != nil {
-			return nil, fmt.Errorf("%w — install Ollama from https://ollama.com/download, or rerun with --no-models and configure a cloud provider", err)
+		bin, ok := localmodels.FindRuntimeBinary(dataDir)
+		if ok {
+			fmt.Fprintf(w, "Ollama: using installed runtime at %s\n", bin)
+		} else if found, err := findOllamaBinary(); err == nil {
+			bin = found
+		} else {
+			if os.Getenv("AIBUTLER_NO_OLLAMA_DOWNLOAD") == "1" {
+				return nil, fmt.Errorf("%w — automatic install disabled by AIBUTLER_NO_OLLAMA_DOWNLOAD; install Ollama from https://ollama.com/download or rerun with --no-models", err)
+			}
+			fmt.Fprintln(w, "Ollama: not installed — downloading the official release (SHA-256 verified, user-level)...")
+			res, ierr := installOllama(ctx, dataDir, ollamaInstallProgressPrinter(w))
+			if ierr != nil {
+				return nil, fmt.Errorf("Ollama is not installed and automatic install failed: %w — install Ollama from https://ollama.com/download, or rerun with --no-models and configure a cloud provider", ierr)
+			}
+			fmt.Fprintf(w, "Ollama: installed %s at %s\n", res.Version, res.BinaryPath)
+			bin = res.BinaryPath
 		}
 		ln, port, err := instance.ListenAuto("127.0.0.1", 11434, 50)
 		if err != nil {
@@ -556,6 +576,41 @@ func stopManagedOllamaFromState(st *instance.State, w io.Writer) {
 	}
 	stopManagedOllamaProc(&managedOllama{pid: st.OllamaPID, managed: true})
 	fmt.Fprintln(w, "Stopped managed Ollama.")
+}
+
+// ollamaInstallProgressPrinter reports Ollama download progress without
+// drowning the terminal in per-chunk lines.
+func ollamaInstallProgressPrinter(w io.Writer) localmodels.InstallProgress {
+	lastStage := ""
+	lastDecile := int64(-1)
+	return func(stage string, done, total int64) {
+		if stage != "download" {
+			if stage != lastStage {
+				lastStage = stage
+				switch stage {
+				case "checksum":
+					fmt.Fprintln(w, "  Ollama: release resolved; downloading...")
+				case "extract":
+					fmt.Fprintln(w, "  Ollama: SHA-256 verified; extracting...")
+				}
+			}
+			return
+		}
+		var pct int64 = -1
+		if total > 0 {
+			pct = done * 100 / total
+		}
+		dec := pct / 10
+		if dec != lastDecile || lastStage != "download" {
+			lastDecile = dec
+			lastStage = "download"
+			if total > 0 {
+				fmt.Fprintf(w, "  Ollama download: %d%% (%d/%d MB)\n", pct, done>>20, total>>20)
+			} else {
+				fmt.Fprintf(w, "  Ollama download: %d MB\n", done>>20)
+			}
+		}
+	}
 }
 
 // openBrowser opens a validated local URL unless disabled, non-interactive,

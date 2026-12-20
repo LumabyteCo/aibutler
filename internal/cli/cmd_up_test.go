@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -144,13 +145,23 @@ func TestProvisionLocalModelsMissingBinaryError(t *testing.T) {
 	oldFind := findOllamaBinary
 	findOllamaBinary = func() (string, error) { return "", fmt.Errorf("ollama executable not found") }
 	defer func() { findOllamaBinary = oldFind }()
+	oldInstall := installOllama
+	installCalled := false
+	installOllama = func(context.Context, string, localmodels.InstallProgress) (*localmodels.InstallResult, error) {
+		installCalled = true
+		return nil, fmt.Errorf("simulated offline download failure")
+	}
+	defer func() { installOllama = oldInstall }()
 
 	var buf bytes.Buffer
 	_, err := provisionLocalModels(t.TempDir(), "", &buf)
 	if err == nil {
-		t.Fatal("expected error when Ollama is unreachable and binary missing")
+		t.Fatal("expected error when Ollama is unreachable, binary missing, and install fails")
 	}
-	if !strings.Contains(err.Error(), "Ollama") {
+	if !installCalled {
+		t.Error("expected automatic Ollama install attempt")
+	}
+	if !strings.Contains(err.Error(), "Ollama") || !strings.Contains(err.Error(), "simulated offline") {
 		t.Errorf("error = %v", err)
 	}
 }

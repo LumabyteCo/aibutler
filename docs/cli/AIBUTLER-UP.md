@@ -47,6 +47,7 @@ Environment overrides (read by `aibutler run`/`Bootstrap`, set by `up`):
 | `AIBUTLER_WEB_PORT=<n>` | Explicit WebChat port override for this run (does not edit config). |
 | `AIBUTLER_INSTANCE_ID=<hex>` | Per-process instance identity returned in the `X-Aibutler-Instance` response header. |
 | `AIBUTLER_HANDOFF_TOKEN=<hex>` | Per-run browser handoff secret for the local WebChat session cookie. |
+| `AIBUTLER_NO_OLLAMA_DOWNLOAD=1` | Disable automatic Ollama release download on a clean machine (fail with the manual-install hint instead). |
 | `AIBUTLER_OLLAMA_URL=<url>` | Ollama endpoint used by the instance (recorded in state for `doctor`/reuse). |
 | `AIBUTLER_OLLAMA_PID=<pid>` / `AIBUTLER_OLLAMA_MANAGED=1` | Managed Ollama child started by `up`; `stop` terminates only managed instances. |
 
@@ -140,13 +141,23 @@ Implemented for fresh data dirs (no `config.yaml`):
 
 - **Reuse existing Ollama.** Probe `OLLAMA_HOST` or `http://127.0.0.1:11434`
   (`/api/tags`). If reachable, reuse it and never stop or modify it.
-- **Managed user-level start.** If unreachable, locate `ollama` on `PATH` or
-  common install paths. Never auto-install or use `sudo` (the signed installer
-  PR owns installing Ollama). Start `ollama serve` detached on a free loopback
-  port (`11434`+), `OLLAMA_HOST=127.0.0.1:<port>`, log to
-  `<dataDir>/ollama.log`, and record PID/managed in `instance.json`; `stop`
-  terminates only the managed process. Missing binary gives an actionable
-  error and suggests `--no-models` + a cloud provider.
+- **Managed user-level start.** If unreachable, reuse an Ollama binary
+  previously installed under `<dataDir>/runtime/ollama/<version>/`, else
+  locate `ollama` on `PATH` or common install paths. Start `ollama serve`
+  detached on a free loopback port (`11434`+), `OLLAMA_HOST=127.0.0.1:<port>`,
+  log to `<dataDir>/ollama.log`, and record PID/managed in `instance.json`;
+  `stop` terminates only the managed process.
+- **Verified clean-machine auto-install.** If no runtime/binary exists, `up`
+  downloads the current official Ollama GitHub release asset for the
+  platform (`ollama-darwin.tgz`; Linux `ollama-linux-<arch>.tar.zst`; Windows
+  `ollama-windows-<arch>.zip`), verifies its SHA-256 against the release's
+  `sha256sum.txt`, and safely extracts it into
+  `<dataDir>/runtime/ollama/<version>/` — user-level `0700`, no `sudo`, no
+  downloaded install scripts. Archives are checked for path traversal and
+  symlink escapes; the Linux `.tar.zst` needs a zstd-capable `tar`. Downloads
+  are large (macOS ~195 MB, Windows 466 MB–1.8 GB, Linux ~1.8 GB) and print
+  progress. Failures fall back to the warning + launchable-UI path above.
+  `AIBUTLER_NO_OLLAMA_DOWNLOAD=1` disables the download.
 - **Filtered model catalog (checked 2026-12-20).** Sourced from
   `https://ollama.com/search?c=local&c=tools&s=8` and
   `https://ollama.com/search?c=embedding&c=local`: local only (never cloud),
@@ -179,9 +190,9 @@ Implemented for fresh data dirs (no `config.yaml`):
   config for the selected embedding model (omitted when none), `agent_mode:
   auto`, `active_channels: [webchat]`, web bind `localhost:3377`. Existing
   configs are never overwritten or modified by `up`.
-- **Not yet:** auto-install of Ollama, additional hardware tiers, model
-  download disk/RAM preflight, API-key/provider fallback wizard, and model
-  update management beyond digest pins.
+- **Not yet:** additional hardware tiers, model download disk/RAM
+  preflight, API-key/provider fallback wizard, and model update management
+  beyond digest pins.
 
 ## `status`, `stop`, `doctor`
 
