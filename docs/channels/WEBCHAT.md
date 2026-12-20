@@ -1,24 +1,27 @@
 # WebChat
 
-Built-in web interface. No API keys, no third-party setup. Start AI Butler and open your browser.
+Built-in web interface. No third-party setup. Start AI Butler and open the browser handoff link.
 
 ## What You Get
 
-- Browser-based chat at `http://localhost:3377`
+- Browser-based chat at the per-run handoff link
+  (`http://127.0.0.1:<port>/auth/handoff?code=…`)
 - Real-time streaming via WebSocket
 - File upload (up to 20 MB)
 - Dark mode
-- 14-language interface (follows `settings.language`)
+- Locale: English and Arabic (RTL)
 - Typing indicators
+- First-run onboarding overlay (model status, optional vault-backed cloud key, safe defaults)
 
 ## Quick Start
 
 ```bash
-aibutler start
-# Open http://localhost:3377
+aibutler up         # local model provisioning + handoff link + browser onboarding
+# or: aibutler status   (reprint the handoff link for a running instance)
 ```
 
-That's it. WebChat is enabled by default.
+Loopback WebChat requires the per-run handoff session cookie by default;
+opening `http://localhost:3377` without it returns `401`.
 
 ## Configuration
 
@@ -56,7 +59,13 @@ configurations:
 
 Then access it from any device at `http://<your-ip>:3377`.
 
-**Security note:** `localhost` binding is intentional. Changing to `0.0.0.0` exposes the chat to your entire network. Only do this on trusted networks. There is no built-in authentication on the WebChat endpoint.
+**Security note:** `localhost` binding is intentional, and loopback launches
+use default-on handoff-session auth plus a loopback Host guard. Changing to
+`0.0.0.0` exposes the listener to your network; use a reverse proxy with
+authentication (or the beta password/TOTP/RBAC/OIDC/WebAuthn surfaces) and do
+not rely on the local handoff cookie for remote clients. The local API
+(`/mcp/v2`, `/api/vscode/`, `/api/setup/`) accepts a vault-backed bearer
+token (`butler_http_token`). See [Security Model](../security/SECURITY-MODEL.md).
 
 ## How It Works
 

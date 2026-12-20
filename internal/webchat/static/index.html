@@ -427,11 +427,11 @@
         <p class="onboarding-hint">Local models are free and run on your machine. Add a cloud key only if you want stronger reasoning — it is stored in your encrypted vault.</p>
         <div class="onboarding-form">
           <select id="onboarding-provider" aria-label="Cloud provider">
-            <option value="">Skip — keep current model</option>
+            <option value="">Skip — keep current</option>
             <option value="anthropic">Anthropic Claude</option>
             <option value="openai">OpenAI GPT</option>
           </select>
-          <input type="password" id="onboarding-api-key" placeholder="Paste API key (leave blank to skip)" autocomplete="off" aria-label="API key">
+          <input type="password" id="onboarding-api-key" placeholder="Paste API key" autocomplete="off" aria-label="API key">
           <button type="button" id="onboarding-save-key" class="btn-secondary">Save key</button>
         </div>
         <div id="onboarding-key-msg" class="onboarding-msg" role="status"></div>

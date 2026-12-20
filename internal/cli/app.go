@@ -133,7 +133,9 @@ import (
 	"github.com/LumabyteCo/aibutler/internal/webchat/setup"
 )
 
-const Version = "0.8.0"
+// Version is a var so GoReleaser and Docker builds can inject the release
+// version with -ldflags -X github.com/LumabyteCo/aibutler/internal/cli.Version=...
+var Version = "0.9.0"
 
 // App is the central application struct that wires all internal packages together.
 type App struct {

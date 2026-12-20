@@ -21,22 +21,23 @@
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache%202.0-blue.svg"></a>
   <img alt="Go" src="https://img.shields.io/badge/go-1.27%2B-00ADD8">
   <img alt="CGO" src="https://img.shields.io/badge/CGO-not%20required-success">
-  <img alt="Status" src="https://img.shields.io/badge/status-v0.8%20connected%20agents-orange">
+  <img alt="Status" src="https://img.shields.io/badge/status-v0.9%20one-command-orange">
   <a href="https://github.com/LumabyteCo/aibutler/releases"><img alt="Release" src="https://img.shields.io/github/v/release/LumabyteCo/aibutler?include_prereleases&label=release"></a>
 </p>
 
 ---
 
-> **🚀 v0.8.0 — Connected Agents: MCP 2025-11-25, ClarifyPrompt watch & offline voice.** AI Butler is an ambitious project — **147 packages, 2,402 passing tests, 59 internal security review passes.** The core (memory, webchat, scheduler, agent loop, MCP integration) is production-ready; several advanced features are in beta and labeled clearly below. We built this in the open and we'd love your help finishing it. [See what's ready →](#whats-in-this-release) · [Releases →](https://github.com/LumabyteCo/aibutler/releases)
+> **🚀 v0.9.0 — One-Command Setup: signed installer, onboarding, service & Docker.** AI Butler is an ambitious project — **147 packages, 2,403 passing tests, 59 internal security review passes.** The core (memory, webchat, scheduler, agent loop, MCP integration) is production-ready; several advanced features are in beta and labeled clearly below. We built this in the open and we'd love your help finishing it. [See what's ready →](#whats-in-this-release) · [Releases →](https://github.com/LumabyteCo/aibutler/releases)
 
-> **✨ New in v0.8.0:**
-> - **MCP 2025-11-25 client** — task-augmented `tools/call` with task polling/results/cancellation, prompts (`mcp.prompts.list` / `mcp.prompts.get`), the optional HTTP GET SSE notification stream, Streamable HTTP, resources, pagination, and live tool refresh; validated against **ClarifyPrompt 1.18** (24 tools, 70 resources). See [MCP compatibility](docs/mcp/COMPATIBILITY.md).
-> - **ClarifyPrompt upstream watch** — `aibutler mcp watch` and the daily `mcp.upstream_watch` builtin record a baseline, diff tool/resource surfaces after upstream changes, and notify webchat (durably if no tab is open).
-> - **Offline voice channel (beta)** — wake word → local STT → normal agent/hybrid router → system TTS, with audio kept on-device (`active_channels: [voice]`).
-> - **Durable webchat notifications + scheduler reliability** — scheduled outcomes survive browser closure; stale missed runs are skipped instead of replaying months later; unattended routines notify-with-skip on PIN-gated steps.
-> - **Security hardening** — default-on local session auth (handoff cookie) + local HTTP API bearer auth/origin checks, plugin calls routed through the capability dispatcher, shell/JXA/PowerShell/HA URL/A2A transport policies, strict bounded JSON decoding, HA entity-authorization invariants.
+> **✨ New in v0.9.0:**
+> - **One-command `aibutler up`** — auto-port loopback startup, verified user-level Ollama install on clean machines, digest-pinned model catalog with fallbacks, minimal local config, and browser onboarding (live model status, optional vault-backed cloud key with live adapter reload, conservative defaults, persisted completion).
+> - **Default-on local auth** — every loopback launch prints/uses a per-run handoff link exchanged for an `HttpOnly; SameSite=Strict` session cookie; WebChat, `/ws`, `/upload`, `/api/history`, and dashboard routes reject unauthenticated requests and validate `Host`; `/api/setup/`, `/api/vscode/`, `/api/mcp/v2` accept session cookie or vault-backed bearer token with JSON/origin checks.
+> - **Signed releases + verified `get.aibutler.dev` installer** — keyless cosign signature on `checksums.txt`, SLSA build provenance attestations, shell + PowerShell installers that verify the signature and SHA-256, install user-local (no sudo), and run `aibutler up`; v0.9.0 is the first signed release (v0.8.0 intentionally stays unsigned and fails closed).
+> - **Service auto-start + verified self-update** — `aibutler service install` writes a user-level systemd unit / LaunchAgent / Windows logon task (no sudo); `aibutler update` verifies the signed release, atomically replaces the binary, and rolls back if the new binary fails verification.
+> - **Optional Docker Compose bundle** — `aibutler up --docker` generates and starts a loopback-published, persistent-volume Compose stack with handoff auth, Host guard, encrypted vault passphrase, and instance state; release tags publish a multi-arch cosign-signed `ghcr.io/lumabyteco/aibutler` image.
+> - **Docs + screenshots** — one-command Quick Start, refreshed v0.9.0 onboarding/dashboard screenshots, and a truth pass across README/SECURITY/WebChat/Docker docs; local model usage is framed as free (no bill-like cost pill) while paid API usage shows real spend.
 >
-> **Previously in v0.7.0:** routines + the hybrid local/cloud router — say *"Goodnight"* and the house responds (lights → locks → thermostat, with PIN gates intact per step) via a tiny local model that keeps working offline. [How it works →](docs/smart-home/OVERVIEW.md)
+> **Previously in v0.8.0:** MCP 2025-11-25 client (tasks/prompts/resources/Streamable HTTP), ClarifyPrompt upstream watch, durable webchat notifications + scheduler reliability, offline voice channel (beta), and security hardening. [CHANGELOG →](CHANGELOG.md)
 
 ---
 
@@ -56,7 +57,7 @@ Your AI should work wherever you are — your phone, your terminal, your smart h
 | 🛡️ **Security-first** | Capability-gated tools with a full audit trail, RBAC, FIDO2/WebAuthn, OIDC SSO, WASM plugin sandbox, SSRF protection, shell allowlisting. Verified by repeated internal security review passes (an external audit is planned for v1.0). |
 | 🖥️ **Clean built-in web UI** | 7-panel sidebar dashboard — chat, home, memories browser, connected apps, missions, spending, settings. No framework, no build step, embedded in the binary. |
 | 💾 **Self-hosted & private** | Single Go binary. Your data stays on your machine. Runs from Raspberry Pi to cloud. Zero telemetry unless you explicitly opt in. |
-| 🌍 **Open source** | Apache 2.0 licensed (patent grant included). 2,402 tests. 147 packages. Zero CVEs (`govulncheck` verified). |
+| 🌍 **Open source** | Apache 2.0 licensed (patent grant included). 2,403 tests. 147 packages. Zero CVEs (`govulncheck` verified). |
 
 ---
 
@@ -64,7 +65,7 @@ Your AI should work wherever you are — your phone, your terminal, your smart h
 
 **We're shipping honest labels instead of marketing.** Here's exactly what's production-ready, what's beta (works but needs community testing), and what's on the roadmap next:
 
-### ✅ Production-ready (v0.1 → v0.8)
+### ✅ Production-ready (v0.1 → v0.9)
 
 | Feature | Status |
 |---|---|
@@ -85,7 +86,7 @@ Your AI should work wherever you are — your phone, your terminal, your smart h
 | **File + shell + git tools** — capability-gated, sandboxed | `ready` |
 | **Single-binary distribution** — zero CGO, cross-compiles to any Go platform | `ready` |
 
-### 🟡 Beta — code complete, needs real-world validation (v0.8)
+### 🟡 Beta — code complete, needs real-world validation (v0.9)
 
 We wrote the code and it compiles + passes unit tests, but we haven't put these through end-to-end production use with real third-party APIs. **We'd love your help testing these.** Open an issue if you hit anything.
 
@@ -162,7 +163,7 @@ now cross-platform through Tier 3 (accessibility trees) and Tier 4
 | **Video generation and advanced creative tools** | Later |
 | **External security audit** + bug bounty program | v1.0 |
 
-*Already shipped across v0.2 → v0.8: LLM-driven mission replanning, parallel step dispatch, the 3-level manager hierarchy, Tier 3 accessibility trees, Tier 4 vision + input on macOS/Linux/Windows, (v0.6.0) the Home Assistant adapter with PIN-gated safety, (v0.7.0) routines + hybrid local/cloud routing, and (v0.8.0) MCP 2025-11-25, ClarifyPrompt watch, durable notifications, and offline voice. Shipped on main for v0.9 (unreleased): `aibutler up` with local Ollama/model provisioning, default-on local auth + browser onboarding, and the signed `get.aibutler.dev` installer (cosign keyless signatures + SLSA build provenance).*
+*Already shipped across v0.2 → v0.8: LLM-driven mission replanning, parallel step dispatch, the 3-level manager hierarchy, Tier 3 accessibility trees, Tier 4 vision + input on macOS/Linux/Windows, (v0.6.0) the Home Assistant adapter with PIN-gated safety, (v0.7.0) routines + hybrid local/cloud routing, and (v0.8.0) MCP 2025-11-25, ClarifyPrompt watch, durable notifications, and offline voice. (v0.9.0) one-command `aibutler up` with local Ollama/model provisioning, browser onboarding, default-on local auth, signed `get.aibutler.dev` installers, user-level service auto-start + verified self-update, and the optional Docker Compose bundle with signed multi-arch image.*
 
 **Want to help push a feature from beta → ready, or from roadmap → beta?** [Open an issue](../../issues/new) or [start a discussion](../../discussions). This project thrives on contribution.
 
@@ -308,7 +309,7 @@ aibutler vault set whatsapp_phone_number_id YOUR_PHONE_ID
 
 | Metric | Value |
 |--------|-------|
-| Tests (passing, race-free) | **2,402** |
+| Tests (passing, race-free) | **2,403** |
 | Go packages | **147** |
 | SQLite tables | **79** |
 | Database migrations | **24** |

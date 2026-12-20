@@ -36,11 +36,11 @@ This is the feature that matters. There's no state to sync, no per-channel conte
 
 On your laptop, in the web chat, you teach the agent about yourself:
 
-![AI Butler web chat showing the agent confirming 7 stored facts (name, location, role, current project, tech preferences, daily routine, interests) in a structured table with storage layer details](/screenshots/getting-started/gs-01-memory-capture.png)
+![AI Butler web chat showing the user asking to save identity, location, role, project, preferences, routine, and interests, and Butler confirming what was stored across key facts, entities, and notes](/screenshots/getting-started/gs-01-memory-capture.png)
 
 Later, from a completely different session — maybe a new browser tab, maybe Telegram on your phone, maybe a terminal REPL — you ask what the agent remembers about you:
 
-![Fresh chat in a different session showing the agent recalling every fact from the earlier conversation, plus flagging data inconsistencies it spotted and offering to clean them up](/screenshots/getting-started/gs-02-memory-recall.png)
+![Fresh chat in a new session showing Butler recalling the user's name, location, role at Acme Co, Project Apollo in Go, Go/TypeScript preferences, Ollama local models, MCP/A2A interests, and 8am briefing routine from local memory](/screenshots/getting-started/gs-02-memory-recall.png)
 
 **No context was carried over between the two sessions.** The second chat is a brand-new WebSocket, with a brand-new session ID, and no prior messages. The agent reconstructed everything from the local SQLite store via `memory.search`. If you had sent the first message from Telegram and the second from the terminal REPL, the result would be identical — because memory lives in the database, not in any particular channel.
 

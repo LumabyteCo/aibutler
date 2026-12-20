@@ -90,25 +90,32 @@ gh attestation verify aibutler_0.9.0_linux_amd64.tar.gz --repo LumabyteCo/aibutl
 Release archives are named `aibutler_<version>_<os>_<arch>.tar.gz` (`.zip`
 for Windows) and ship with one CycloneDX SBOM (`*_sbom.cdx.json`) each.
 
-## Docker
+## Docker (optional)
 
 ```bash
-docker pull ghcr.io/lumabyteco/aibutler:latest
-docker run -p 3377:3377 -v aibutler-data:/data ghcr.io/lumabyteco/aibutler
+# One-command compose bundle (loopback port, persistent volume, handoff auth):
+aibutler up --docker
+aibutler status
+aibutler stop
+
+# Or plain Docker (handoff link is printed in the container logs):
+docker run -d --name aibutler \
+  -p 127.0.0.1:3377:3377 \
+  -v aibutler-data:/data \
+  ghcr.io/lumabyteco/aibutler:latest
+docker logs aibutler
 ```
 
-Or with Docker Compose:
+Or with Docker Compose from a source checkout:
 
 ```bash
-# Standalone
-docker compose up -d
-
-# With Ollama (fully local AI, no API key needed)
-docker compose -f docker-compose.ollama.yml up -d
-
-# Full stack (+ Home Assistant)
-docker compose -f docker-compose.full.yml up -d
+docker compose up -d                               # AI Butler standalone (local build)
+docker compose -f docker-compose.ollama.yml up -d  # + Ollama service
+docker compose -f docker-compose.full.yml up -d    # + Ollama + Home Assistant
 ```
+
+See [Docker deployment](/deploy/docker/) for environment variables, image
+signing, and updates.
 
 ## Kubernetes
 

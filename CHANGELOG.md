@@ -357,6 +357,10 @@ ships Tiers 0-2 in v0.2; Tier 3 (accessibility tree) and Tier 4
 
 Changes in `main` that haven't been released yet will be tracked here.
 
+---
+
+## [0.9.0] — 2026-12-20 — One-Command Setup: signed installer, onboarding, service & Docker
+
 ### Added
 
 - **Optional Docker Compose bundle (`aibutler up --docker`).** Generates a self-contained `docker/docker-compose.yml` (published `ghcr.io/lumabyteco/aibutler:<version>` image, loopback `127.0.0.1:<port>:3377` mapping, persistent `/data` volume, `restart: unless-stopped`), passes a per-run instance ID/handoff token and a persisted `0600` vault passphrase via environment interpolation (never in the Compose file), waits for instance-verified `/healthz`, writes Docker metadata into `instance.json`, and makes `aibutler status`/`stop` work (`stop` runs `docker compose down`). Container env `AIBUTLER_WEB_BIND`/`AIBUTLER_LOCAL_AUTH`/`AIBUTLER_LOOPBACK_HOSTS_ONLY` (plus `AIBUTLER_VAULT_PASSPHRASE` file-vault selection) keep handoff auth, Host guard, and encrypted key persistence working behind the loopback Docker port. Dockerfile accepts `VERSION`/cross-build args and defaults to `0.0.0.0` + local auth; release workflow now builds, pushes, and keyless-cosign-signs multi-arch (`linux/amd64`, `linux/arm64`) images on release tags. Adds compose/flow/env/vault/Host-guard tests and `.dockerignore`.
@@ -371,10 +375,13 @@ Changes in `main` that haven't been released yet will be tracked here.
 ### Changed
 
 - **Setup wizard authentication is now credential-based at all times.** `/api/setup/` is no longer open before a config exists; the browser reaches it with the authenticated local session cookie from the handoff link, and CLI/API clients use the local bearer token. The onboarding wizard's conservative defaults and `onboarding_completed` flag persist in config.
+- **One-command Quick Start, refreshed v0.9.0 screenshots, and docs truth pass.** Retook all 15 quick-start/dashboard/web-chat screenshots against the final v0.9.0 UI (plus new onboarding screenshot), rewrote the Quick Start around the signed installer + `aibutler up` onboarding, and updated WebChat/Docker/installation docs to match actual behavior (handoff auth, local-cost framing, `aibutler service`, `aibutler update`, `aibutler up --docker`, verified installs).
 - **Local models no longer look like a bill.** The header cost pill stays hidden until a paid cloud API model is actually used; the Home tile says "Runs locally / On-device — no API charges" for local-only usage; the Spending panel frames local-only tokens as what they *would have cost on a hosted API* (Claude Sonnet reference rates from the existing estimator, clearly labelled) while showing $0 locally, and marks each local model row "Local · no API charge". `/api/dashboard/costs` now groups by provider and returns per-entry `provider`, `local`, `cloud_equivalent_usd`, plus `totals` (`api_cost_usd`, `local_tokens`, `local_cloud_equivalent_usd`, `has_local`, `has_paid`).
 
 ### Fixed
 
+- **Release version injection now works in release and Docker builds.** `internal/cli.Version` was a `const`, so `-ldflags -X github.com/LumabyteCo/aibutler/internal/cli.Version=...` (used by GoReleaser and the Dockerfile) was silently ignored; it is now a `var` (source bumped to `0.9.0`). Tests assert the version is overridable at link time.
+- **`hidden` elements actually hide.** A global `[hidden]{display:none!important}` rule stops component display rules (e.g. `.pill{display:inline-flex}`) from showing the unused API cost pill as `—` on local-only runs; `#messages:empty` no longer steals half the welcome screen, so all six starter cards fit.
 - **WebChat footer and Settings now show the running version.** Both were hard-coded to `v0.1.0`; the server now renders the binary's `Version` (with an `0.0.0-dev` fallback) into the page.
 ---
 
@@ -1290,6 +1297,7 @@ dashboard panel is read-only by design.
   within a worker as a follow-up; today, scaling parallelism means
   running more worker instances.
 
+[0.9.0]: https://github.com/LumabyteCo/aibutler/releases/tag/v0.9.0
 [0.8.0]: https://github.com/LumabyteCo/aibutler/releases/tag/v0.8.0
 [0.1.0]: https://github.com/LumabyteCo/aibutler/releases/tag/v0.1.0
 [0.6.0]: https://github.com/LumabyteCo/aibutler/releases/tag/v0.6.0
