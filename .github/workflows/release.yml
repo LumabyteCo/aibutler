@@ -7,12 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to release (e.g. v0.8.0)'
+        description: 'Existing tag to release (e.g. v0.8.0). Dispatch from that tag ref: gh workflow run release.yml --ref v0.8.0 -f tag=v0.8.0'
         required: true
         type: string
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -20,9 +22,21 @@ concurrency:
 
 jobs:
   goreleaser:
-    name: Build & publish draft
+    name: Build, sign & attest draft
     runs-on: ubuntu-latest
     steps:
+      # Keyless cosign certificates bind the exact workflow ref; sign only
+      # from the release tag itself so the identity verified by the installer
+      # is always release.yml@refs/tags/<tag>.
+      - name: Require release tag ref
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if [ "${GITHUB_REF}" != "refs/tags/${TAG}" ]; then
+            echo "::error::Release workflow must run on the release tag ref (got ${GITHUB_REF}, expected refs/tags/${TAG}). For re-runs: gh workflow run release.yml --ref ${TAG} -f tag=${TAG}"
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -47,6 +61,52 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Verify release checksums
+        run: cd dist && sha256sum -c checksums.txt
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v4.1.4
+        with:
+          cosign-release: 'v3.1.7'
+
+      # Keyless signing uses the GitHub Actions OIDC token (id-token: write)
+      # and writes a Sigstore bundle with certificate + transparency-log proof.
+      - name: Sign checksums with cosign (keyless)
+        run: |
+          cosign sign-blob --yes \
+            --bundle dist/checksums.txt.sigstore.json \
+            dist/checksums.txt
+
+      - name: Verify cosign signature (pre-publish check)
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          cosign verify-blob \
+            --bundle dist/checksums.txt.sigstore.json \
+            --certificate-identity "https://github.com/LumabyteCo/aibutler/.github/workflows/release.yml@refs/tags/${TAG}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            dist/checksums.txt
+
+      - name: Upload signature bundle to draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: gh release upload "$TAG" dist/checksums.txt.sigstore.json --clobber
+
+      # SLSA build provenance attestation, stored in GitHub's attestations
+      # API and verifiable with `gh attestation verify <artifact> --repo ...`.
+      - name: Generate SLSA build provenance attestation
+        uses: actions/attest-build-provenance@v4.2.2
+        with:
+          subject-path: |
+            dist/aibutler_*.tar.gz
+            dist/aibutler_*.zip
+            dist/aibutler_*_sbom.cdx.json
+            dist/checksums.txt
+            dist/checksums.txt.sigstore.json
+          show-summary: true
+
       # The release is created as a draft on purpose (.goreleaser.yml
-      # release.draft: true): review the assets, SBOMs, and notes, then
-      # publish from the GitHub UI or `gh release edit <tag> --draft=false`.
+      # release.draft: true): review the assets, signature bundle, SBOMs,
+      # attestations, and notes, then publish from the GitHub UI or
+      # `gh release edit <tag> --draft=false`.

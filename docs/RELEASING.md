@@ -141,13 +141,38 @@ Optional but recommended when touching security-sensitive code:
    ```
 
 2. Pushing a `v*` tag runs `.github/workflows/release.yml` → GoReleaser v2,
-   which builds the cross-platform archives and one CycloneDX SBOM per
-   archive, and creates a **draft** GitHub release. `workflow_dispatch` with
-   an existing tag can re-run the workflow if needed.
+   which builds the cross-platform archives, one CycloneDX SBOM per archive,
+   and `checksums.txt`, then creates a **draft** GitHub release. The same
+   workflow signs `checksums.txt` with **cosign keyless** (Sigstore bundle
+   `checksums.txt.sigstore.json`, certificate bound to
+   `https://github.com/LumabyteCo/aibutler/.github/workflows/release.yml@refs/tags/<tag>`)
+   and generates **SLSA build provenance attestations** for the archives,
+   SBOMs, checksums, and signature bundle via GitHub's attestations API.
+   `workflow_dispatch` can re-run an existing tag, but it must be dispatched
+   **from that tag ref** so the certificate identity is tag-bound:
+
+   ```bash
+   gh workflow run release.yml --ref v0.9.0 -f tag=v0.9.0
+   ```
+
+   The workflow's first step rejects branch refs for this reason.
 3. **Review the draft before publishing:**
    - every expected platform archive is present (Linux, macOS, Windows;
      amd64/arm64 plus the supported armv7/riscv64 targets);
-   - `checksums.txt` is present;
+   - `checksums.txt` and `checksums.txt.sigstore.json` are present;
+   - verify the cosign signature against the tag identity:
+
+     ```bash
+     cosign verify-blob \
+       --bundle checksums.txt.sigstore.json \
+       --certificate-identity "https://github.com/LumabyteCo/aibutler/.github/workflows/release.yml@refs/tags/v0.9.0" \
+       --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+       checksums.txt
+     ```
+
+   - verify build provenance for a downloaded archive:
+     `gh attestation verify aibutler_0.9.0_linux_amd64.tar.gz --repo LumabyteCo/aibutler`
+     (or pass the downloaded file path);
    - there is exactly one `*_sbom.cdx.json` per archive, valid JSON with `bomFormat: CycloneDX` and the generator's actual `specVersion` (do not hard-code a spec version in docs without checking the artifact);
    - the release notes link to `CHANGELOG.md` and accurately describe the
      changes;
@@ -164,8 +189,17 @@ Optional but recommended when touching security-sensitive code:
 - Confirm the GitHub release is public and the tag points at the intended
   commit.
 - Confirm Vercel's **Production** deployment for the new `main` commit is
-  Ready and that both `https://www.aibutler.dev` and
-  `https://docs.aibutler.dev` serve it.
+  Ready and that `https://www.aibutler.dev`, `https://docs.aibutler.dev`, and
+  the signed installer endpoints serve it:
+  `curl -fsSL https://get.aibutler.dev | head -1` should be the shell script
+  (not the website HTML), and `https://get.aibutler.dev/install.ps1` should
+  return the PowerShell installer. `get.aibutler.dev` must be attached to
+  the `aibutler-website` Vercel project with a DNS CNAME pointed at Vercel;
+  `website/vercel.json` handles the host-specific root rewrite.
+- Smoke-test the installer in a clean temp home with
+  `AIBUTLER_VERSION=v0.9.0 AIBUTLER_NO_UP=1 AIBUTLER_INSTALL_DIR="$TMP/bin"`
+  (and `curl -fsSL https://get.aibutler.dev | sh`) and confirm the installed
+  binary reports the new version.
 - Compare the live site with a clean local build of `website/` from the
   tagged commit (same route set, page text, titles, and descriptions; only
   deployment-injected analytics may differ).
@@ -199,4 +233,12 @@ These are specific failure modes from past releases. Check them every time.
   the README package count; the Linux CI warning exposed the drift. Update
   the README to the guard's expected values.
 - **Draft releases are intentionally private.** Do not announce or publish
-  until archives, checksums, SBOMs, and notes have been reviewed.
+  until archives, checksums, SBOMs, signature bundle, attestations, and notes
+  have been reviewed.
+- **Signatures are tag-bound.** Keyless cosign certificates carry the workflow
+  ref; re-running release signing from `main` produces a certificate the
+  installer will refuse. Always dispatch from the release tag ref.
+- **Unsigned historical releases are not installable with the new installer.**
+  Only tags cut after signed-release support carry
+  `checksums.txt.sigstore.json`; the installer intentionally fails closed on
+  older releases.

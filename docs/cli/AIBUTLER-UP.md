@@ -1,8 +1,8 @@
 # `aibutler up` — One-command bootstrap design
 
-Status: foundation, local model provisioning, default-on local auth, and
-browser onboarding implemented. Later PRs add the signed `get.aibutler.dev`
-installer, service auto-start/update, and the optional Docker bundle.
+Status: foundation, local model provisioning, default-on local auth, browser
+onboarding, and the signed `get.aibutler.dev` installer implemented. Later
+PRs add service auto-start/update and the optional Docker bundle.
 
 ## Goal
 
@@ -104,6 +104,54 @@ mistaken for this instance.
 - If `state.json` exists, `up` verifies it with `CheckHealth` (including
   instance ID). Healthy → reuse/open; unhealthy/stale → clean stale state
   and start fresh.
+
+## Signed release installer (`get.aibutler.dev`)
+
+The public one-line installers live in `website/public/install.sh` and
+`website/public/install.ps1`; `website/vercel.json` rewrites `/` on host
+`get.aibutler.dev` to `install.sh` (and `/install` likewise). One-time
+infrastructure: `get.aibutler.dev` must be added to the `aibutler-website`
+Vercel project and its DNS CNAME pointed at Vercel.
+
+```bash
+# macOS / Linux
+curl -fsSL https://get.aibutler.dev | sh
+
+# Windows (PowerShell 5.1+ / 7+)
+irm https://get.aibutler.dev/install.ps1 | iex
+```
+
+Both installers:
+
+1. Resolve the latest published GitHub release (or honor
+   `AIBUTLER_VERSION=vX.Y.Z`, with or without the leading `v`).
+2. Download `checksums.txt` and `checksums.txt.sigstore.json` from the
+   release and verify the **cosign keyless signature** with an exact identity
+   pin: `https://github.com/LumabyteCo/aibutler/.github/workflows/release.yml@refs/tags/<tag>`
+   and OIDC issuer `https://token.actions.githubusercontent.com`. A missing
+   signature bundle or any verification failure aborts before downloading
+   the archive.
+3. Download the platform archive (`aibutler_<version>_<os>_<arch>.tar.gz` or
+   `.zip`) and require its SHA-256 to match the signed `checksums.txt`.
+4. Extract the native binary and install it into a user-local directory —
+   **no sudo / no admin rights**: `~/.local/bin/aibutler` (override with
+   `AIBUTLER_INSTALL_DIR`; system directories are refused) on macOS/Linux, or
+   `%LOCALAPPDATA%\Programs\aibutler\bin\aibutler.exe` on Windows. The
+   installed binary is run once with `version` to prove it executes.
+5. Run `aibutler up` (the loopback UI/onboarding). `AIBUTLER_NO_UP=1`
+   installs only; remaining script args are forwarded to `up` (e.g.
+   `curl -fsSL https://get.aibutler.dev | sh -s -- --no-open`).
+
+**Verification dependency and documented downloads.** The installers use an
+existing `cosign` on `PATH` (or `AIBUTLER_COSIGN=/path/to/cosign`). If cosign
+is missing, they download the pinned cosign `v3.1.7` release asset from
+`sigstore/cosign` and verify it against SHA-256 hashes hard-coded in the
+installer before executing it. Linux armv7/riscv64 and macOS/Windows amd64
+and arm64 have pinned cosign builds; Windows arm64 requires cosign on
+`PATH`. The only other downloads are the `LumabyteCo/aibutler` release assets
+listed above (and, during `aibutler up`, Ollama/local models from their own
+SHA-256-verified installer). `AIBUTLER_RELEASES_BASE_URL` exists for
+mirrors/testing and defaults to the GitHub release base over HTTPS.
 
 ## Local auth handoff (default-on)
 
@@ -241,7 +289,9 @@ Implemented for fresh data dirs (no `config.yaml`):
 ## Security acceptance criteria for later PRs
 
 1. Signed release artifacts + signature-verifying installer before any
-   public `curl … | sh` one-liner.
+   public `curl … | sh` one-liner. *(implemented: cosign keyless signature on
+   `checksums.txt`, SLSA build provenance attestations, and installers that
+   verify both the signature and archive SHA-256)*
 2. Local auth on by default for WebChat/dashboard/setup with the handoff
    flow above; setup token bound to first-run and closed after config.
    *(implemented)*
@@ -251,9 +301,8 @@ Implemented for fresh data dirs (no `config.yaml`):
    Host/DNS-rebinding rejection, port collisions, interrupted pulls,
    upgrade rollback, and multi-user shared-machine assumptions.
 
-## Out of scope for PR 1
+## Out of scope for this phase
 
-Signed installer, Ollama management/model downloads, full auto-config
-wizard, service auto-start (systemd/LaunchAgent/Windows), optional Docker
-compose bundle, and full test-matrix/docs rewrite (tracked in the v0.9.0
-build order).
+Service auto-start/update (systemd/LaunchAgent/Windows), optional Docker
+compose bundle, and the fresh-VM test matrix (tracked in the v0.9.0 build
+order).

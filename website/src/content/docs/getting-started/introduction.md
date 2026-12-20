@@ -57,17 +57,15 @@ Details: [Security Model](/security/model/) and [Security Audit](/security/audit
 
 Self-hosted. Single Go binary. Runs on Raspberry Pi, laptop, VPS, or Kubernetes. **Apache 2.0 licensed with explicit patent grant.** Zero telemetry unless you opt in. Everything in a local SQLite file you can back up with `cp`.
 
-## Quick install (3 commands)
+## Quick install (one command)
 
 ```bash
-git clone https://github.com/LumabyteCo/aibutler.git
-cd aibutler && CGO_ENABLED=0 go build -o aibutler .
-./aibutler vault set anthropic_api_key sk-ant-... && ./aibutler run
+curl -fsSL https://get.aibutler.dev | sh
 ```
 
-Open the **handoff link** printed by `aibutler run` (it looks like `http://127.0.0.1:3377/auth/handoff?code=…`) — it sets a local session cookie so you're chatting with your own personal AI in under a minute. Opening `http://localhost:3377` directly returns `401` by default.
+The installer verifies the signed release (cosign keyless signature + SHA-256), installs a user-local `aibutler` binary without sudo, and runs `aibutler up` — which provisions a local Ollama model if needed, starts the loopback WebChat, and opens the browser handoff link for first-run onboarding. Windows: `irm https://get.aibutler.dev/install.ps1 | iex`.
 
-Using [Ollama](https://ollama.com) for fully-local? Skip the `vault set` line — AI Butler auto-detects Ollama on startup.
+Prefer building from source? `git clone https://github.com/LumabyteCo/aibutler.git && cd aibutler && CGO_ENABLED=0 go build -o aibutler .` then `./aibutler up` (local model) or add a key with `./aibutler vault set anthropic_api_key sk-ant-...` first.
 
 ## Next steps
 

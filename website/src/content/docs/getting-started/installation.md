@@ -18,20 +18,56 @@ CGO_ENABLED=0 go build -o aibutler .
 sudo mv aibutler /usr/local/bin/
 ```
 
-## From Release Binary
+## One-line installer (recommended)
 
 ```bash
-# Linux (amd64)
-curl -sSL https://github.com/LumabyteCo/aibutler/releases/latest/download/aibutler_Linux_x86_64.tar.gz | tar xz
+# macOS / Linux
+curl -fsSL https://get.aibutler.dev | sh
 
-# macOS (Apple Silicon)
-curl -sSL https://github.com/LumabyteCo/aibutler/releases/latest/download/aibutler_Darwin_arm64.tar.gz | tar xz
-
-# Raspberry Pi (ARM64)
-curl -sSL https://github.com/LumabyteCo/aibutler/releases/latest/download/aibutler_Linux_arm64.tar.gz | tar xz
-
-sudo mv aibutler /usr/local/bin/
+# Windows (PowerShell 5.1+ or 7+)
+irm https://get.aibutler.dev/install.ps1 | iex
 ```
+
+The installer is **signature-verified and user-local** — no sudo or admin
+rights:
+
+1. Resolves the latest published release (or honors
+   `AIBUTLER_VERSION=vX.Y.Z`).
+2. Downloads `checksums.txt` and `checksums.txt.sigstore.json` and verifies
+   the **cosign keyless signature** bound to the exact release tag
+   (`https://github.com/LumabyteCo/aibutler/.github/workflows/release.yml@refs/tags/<tag>`,
+   issuer `https://token.actions.githubusercontent.com`). Unsigned releases
+   or a bad signature abort immediately.
+3. Downloads the archive for your platform, verifies its SHA-256 against the
+   signed checksums, extracts `aibutler`, installs it to `~/.local/bin/aibutler`
+   (Windows: `%LOCALAPPDATA%\Programs\aibutler\bin\aibutler.exe`), verifies
+   it runs, and executes `aibutler up` to start the loopback UI and onboarding.
+
+If `cosign` is not installed, the installer downloads the pinned cosign
+`v3.1.7` release asset and verifies its hard-coded SHA-256 before use. Only
+documented downloads are made: AI Butler GitHub release assets, pinned cosign
+(if needed), and the SHA-256-verified Ollama/model downloads that `aibutler up`
+performs on first run. Set `AIBUTLER_NO_UP=1` to install without starting
+`aibutler up`, or `AIBUTLER_INSTALL_DIR=/some/user/dir` to choose the install
+directory. On Windows ARM64, install `cosign` on `PATH` first (no pinned
+cosign Windows ARM64 build is published).
+
+## Verify a release manually
+
+```bash
+# Download checksums.txt and checksums.txt.sigstore.json from the release, then:
+cosign verify-blob \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity "https://github.com/LumabyteCo/aibutler/.github/workflows/release.yml@refs/tags/v0.9.0" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  checksums.txt
+
+# Inspect the SLSA build provenance attestation for an archive
+gh attestation verify aibutler_0.9.0_linux_amd64.tar.gz --repo LumabyteCo/aibutler
+```
+
+Release archives are named `aibutler_<version>_<os>_<arch>.tar.gz` (`.zip`
+for Windows) and ship with one CycloneDX SBOM (`*_sbom.cdx.json`) each.
 
 ## Docker
 

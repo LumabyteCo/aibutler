@@ -36,6 +36,54 @@
           "value": "public, max-age=31536000, immutable"
         }
       ]
+    },
+    {
+      "source": "/install.sh",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=300"
+        }
+      ]
+    },
+    {
+      "source": "/install.ps1",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=300"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "get.aibutler.dev"
+        }
+      ],
+      "destination": "/install.sh"
+    },
+    {
+      "source": "/install",
+      "has": [
+        {
+          "type": "host",
+          "value": "get.aibutler.dev"
+        }
+      ],
+      "destination": "/install.sh"
     }
   ],
   "redirects": [
