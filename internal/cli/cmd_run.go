@@ -50,6 +50,7 @@ import (
 	"github.com/LumabyteCo/aibutler/internal/streaming"
 	"github.com/LumabyteCo/aibutler/internal/swarm"
 	"github.com/LumabyteCo/aibutler/internal/tool"
+	"github.com/LumabyteCo/aibutler/internal/webchat"
 )
 
 // CmdRun starts the interactive mode:
@@ -238,6 +239,10 @@ func CmdRun(app *App, _ []string, w io.Writer) error {
 	// bound port may differ from the configured port in auto-port mode.
 	if app.webChatAdapter != nil && app.webChatAdapter.Port() > 0 {
 		bind := app.Config.Configurations.Web.BindAddress
+		handoffToken := ""
+		if webchat.IsLoopbackBind(bind) {
+			handoffToken = app.handoffToken
+		}
 		ollamaPID, _ := strconv.Atoi(strings.TrimSpace(os.Getenv("AIBUTLER_OLLAMA_PID")))
 		ollamaManaged := strings.EqualFold(strings.TrimSpace(os.Getenv("AIBUTLER_OLLAMA_MANAGED")), "1") || strings.EqualFold(strings.TrimSpace(os.Getenv("AIBUTLER_OLLAMA_MANAGED")), "true")
 		st := &instance.State{
@@ -247,7 +252,7 @@ func CmdRun(app *App, _ []string, w io.Writer) error {
 			Bind:          bind,
 			Port:          app.webChatAdapter.Port(),
 			URL:           instance.BaseURL(bind, app.webChatAdapter.Port()),
-			HandoffToken:  app.handoffToken,
+			HandoffToken:  handoffToken,
 			StartedAt:     time.Now().UTC(),
 			OllamaURL:     strings.TrimSpace(os.Getenv("AIBUTLER_OLLAMA_URL")),
 			OllamaPID:     ollamaPID,
@@ -309,38 +314,26 @@ func CmdRun(app *App, _ []string, w io.Writer) error {
 	return nil
 }
 
-// resolveHandler tries to create the real AI pipeline handler.
-// Falls back to echo if no API key is configured.
+// resolveHandler tries to create the real AI pipeline handler. When no
+// provider is configured yet, the pipeline still starts with a swappable
+// adapter that answers with an onboarding hint until one is added.
 func resolveHandler(app *App, w io.Writer) channel.MessageHandler {
-	adapter, provider := resolveModelAdapter(app)
+	adapter, provider := buildRuntimeAdapter(app)
 	if adapter == nil {
-		fmt.Fprintln(w, "No API key found. Running in echo mode.")
-		fmt.Fprintln(w, "  Add key: ./aibutler vault set anthropic_api_key sk-ant-...")
-		fmt.Fprintln(w, "  Or:      ./aibutler vault set openai_api_key sk-...")
-		return echoHandler(app)
+		fmt.Fprintln(w, "No AI model configured yet — complete onboarding in the browser or add a key with `aibutler vault set`.")
+		fmt.Fprintln(w, "  Anthropic: ./aibutler vault set anthropic_api_key sk-ant-...")
+		fmt.Fprintln(w, "  OpenAI:    ./aibutler vault set openai_api_key sk-...")
+		fmt.Fprintln(w, "  Local:     ./aibutler up")
 	}
-
-	// Phase 2 — hybrid local/cloud router. When a small local model is
-	// configured (configurations.models.local) and fast-intent routing is
-	// enabled, short device-command utterances go to the local model:
-	// ~1-2s answers that keep working offline ("lights off" on a Pi with
-	// no internet). Everything else — memory, reasoning, tools — stays on
-	// the primary model. Deny-by-default: without both settings the
-	// behavior is exactly what it was before.
-	if localName := app.Config.Configurations.Models.Local; localName != "" && app.Config.Configurations.Models.Routing.FastIntentLocal {
-		if localAdapter := resolveLocalModelAdapter(app, localName); localAdapter != nil {
-			router := model.NewRouter(model.RouterConfig{
-				Local:       localAdapter,
-				LocalName:   "Local (" + localName + ")",
-				Primary:     adapter,
-				PrimaryName: provider,
-			})
-			adapter = router
-			provider = provider + " + Local fast-intent (" + localName + ")"
-		}
+	// The swappable wrapper is always non-nil so the agent pipeline can be
+	// built even before a model exists; onboarding can install a cloud key or
+	// switch models later and reload the adapter without restarting.
+	swap := newSwappableModelAdapter(adapter)
+	app.modelSwap = swap
+	adapter = swap
+	if provider != "" {
+		fmt.Fprintf(w, "AI provider connected: %s\n", provider)
 	}
-
-	fmt.Fprintf(w, "AI provider connected: %s\n", provider)
 
 	// Wire embedding provider for vector search (if available).
 	if app.HybridSearcher != nil && app.VectorStore != nil {
@@ -1231,22 +1224,6 @@ func (a *mcpSwarmRunnerAdapter) Run(ctx context.Context, goal string) (string, e
 	}
 	// Empty runID triggers auto-generation inside Run().
 	return a.orch.Run(ctx, "", goal)
-}
-
-// echoHandler returns a handler that echoes messages back.
-func echoHandler(app *App) channel.MessageHandler {
-	return func(ctx context.Context, env channel.Envelope) error {
-		log.Printf("message from %s/%s: %s", env.Channel, env.AccountID, env.Text)
-
-		ch, ok := app.Channels.Get(env.Channel)
-		if !ok {
-			return nil
-		}
-		reply := channel.OutgoingMessage{
-			Text: fmt.Sprintf("Echo: %s\n\n(AI provider not connected yet — run `aibutler setup` to add your API key)", env.Text),
-		}
-		return ch.Send(ctx, env.AccountID, reply)
-	}
 }
 
 // resolveLocalModelAdapter builds the small local model adapter for the

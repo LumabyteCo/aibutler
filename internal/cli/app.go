@@ -253,7 +253,9 @@ type App struct {
 	// localHTTPToken is the bearer credential for the local HTTP API (MCP v2,
 	// VS Code, setup). Set during Bootstrap; the mounts are made in different
 	// scopes, so it lives on App rather than in a local variable.
-	localHTTPToken    string
+	localHTTPToken string
+	// modelSwap lets browser onboarding switch the live model adapter.
+	modelSwap         *swappableModelAdapter
 	SubprocessBridges map[string]*subprocpkg.Adapter
 	Marketplace       *marketplacepkg.Registry
 	BatchExecutor     *model.BatchExecutor
@@ -295,11 +297,19 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 			app.instanceID = id
 		}
 	}
-	// Local-session handoff auth is enabled when `aibutler up` supplies a
-	// per-run handoff token (PR 1). Plain `aibutler run` keeps the legacy
-	// unauthenticated loopback flow until the onboarding PR flips the
-	// default for every launch.
+	// Local-session handoff auth is on by default for every launch: `up`
+	// supplies the per-run token via env so it can print/open the handoff
+	// link, while plain `run`/`start` generates one here and prints the same
+	// link from `instance.json`. Loopback binds only — non-loopback
+	// deployments keep their existing auth middleware.
 	app.handoffToken = strings.TrimSpace(os.Getenv("AIBUTLER_HANDOFF_TOKEN"))
+	if app.handoffToken == "" {
+		tok, err := instance.NewToken()
+		if err != nil {
+			return nil, fmt.Errorf("generate handoff token: %w", err)
+		}
+		app.handoffToken = tok
+	}
 
 	// Ensure data directory exists.
 	if err := os.MkdirAll(dataDir, 0700); err != nil {
@@ -589,14 +599,19 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 				}
 			}
 			autoPort := strings.EqualFold(os.Getenv("AIBUTLER_AUTO_PORT"), "1") || strings.EqualFold(os.Getenv("AIBUTLER_AUTO_PORT"), "true")
+			bindAddress := cfg.Configurations.Web.BindAddress
+			handoffToken := ""
+			if webchat.IsLoopbackBind(bindAddress) {
+				handoffToken = app.handoffToken
+			}
 			webCfg := webchat.Config{
 				Port:          webPort,
-				BindAddress:   cfg.Configurations.Web.BindAddress,
+				BindAddress:   bindAddress,
 				MaxUploadSize: cfg.Configurations.Web.MaxUploadSize * 1024 * 1024,
 				Pipeline:      app.MediaPipeline,
 				AutoPort:      autoPort,
 				InstanceID:    app.instanceID,
-				HandoffToken:  app.handoffToken,
+				HandoffToken:  handoffToken,
 				Version:       Version,
 			}
 			wa := webchat.New(webCfg)
@@ -1402,8 +1417,12 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 	// 14b. LAN discovery.
 	app.LANDiscovery = lan.New(cfg.Configurations.Web.Port, cfg.Settings.PersonaName)
 
-	// 14c. Setup wizard.
+	// 14c. Setup wizard / browser onboarding. The wizard stores optional
+	// cloud API keys in the vault and asks the running process to reload its
+	// model adapter when the user picks a provider.
 	app.SetupWizard = setup.New(app.configPath, cfg)
+	app.SetupWizard.SetVault(v)
+	app.SetupWizard.SetOnModelUpdated(func() { _ = app.ReloadModel() })
 
 	// 14d. Auto-updater.
 	app.Updater = updater.New(Version, "", 24*time.Hour)
@@ -1432,9 +1451,12 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 		app.webChatAdapter.MountHandler("/api/dashboard/", dashHandler)
 
 		// Local HTTP API credential. MCP v2 and the editor endpoint drive the
-		// agent directly, so they always require it; the setup wizard needs it
-		// only once a configuration exists, because first-run setup would
-		// otherwise be locked out. Generated and persisted in the vault.
+		// agent directly, so they always require it; the browser onboarding
+		// wizard accepts either the authenticated local session cookie OR this
+		// bearer token (for CLI/API clients). Generated and persisted in the
+		// vault. These mounts enforce their own auth, so they bypass the
+		// outer session-cookie gate while still requiring a valid Host,
+		// JSON Content-Type on POST, and same-origin.
 		token, tokenErr := localHTTPToken(ctx, v)
 		if tokenErr != nil {
 			// Fail closed: RequireLocalAuth answers 503 with an actionable
@@ -1443,16 +1465,14 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 			token = ""
 		}
 		app.localHTTPToken = token
-		app.webChatAdapter.MountHandler("/api/setup/", requireLocalAuthWhen(app.localHTTPToken, func() bool {
-			_, err := os.Stat(app.configPath)
-			return err == nil
-		}, app.SetupWizard.Handler()))
+		app.webChatAdapter.MountOwnAuthHandler("/api/setup/",
+			webchat.RequireLocalAuthOrSession(app.localHTTPToken, nil, app.SetupWizard.Handler()))
 
 		// VS Code / editor extension endpoint. The factory is injected by
 		// cmd_run after the adapter resolves (same pattern as the MCP agent
 		// adapter); until then the handler answers 503 with a clear message.
 		vscodeHandler := &webchat.VSCodeHandler{}
-		app.webChatAdapter.MountHandler("/api/vscode/", webchat.RequireLocalAuth(app.localHTTPToken, nil, vscodeHandler))
+		app.webChatAdapter.MountOwnAuthHandler("/api/vscode/", webchat.RequireLocalAuth(app.localHTTPToken, nil, vscodeHandler))
 		app.VSCodeRunnerSetter = vscodeHandler
 
 		// Mount PWA handlers.
@@ -1550,7 +1570,7 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 
 	// E6: Mount MCP v2 HTTP handler on webchat adapter for HTTP transport.
 	if app.webChatAdapter != nil && app.MCPServerV2 != nil {
-		app.webChatAdapter.MountHandler("/mcp/v2", webchat.RequireLocalAuth(app.localHTTPToken, nil, app.MCPServerV2.HandleHTTP()))
+		app.webChatAdapter.MountOwnAuthHandler("/mcp/v2", webchat.RequireLocalAuth(app.localHTTPToken, nil, app.MCPServerV2.HandleHTTP()))
 	}
 
 	// W6: Subprocess bridges.

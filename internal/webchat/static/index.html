@@ -399,6 +399,57 @@
 
   </main>
 </div>
+
+  <!-- ============ Onboarding overlay (first launch) ============ -->
+  <div id="onboarding" class="onboarding-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+    <div class="onboarding-card">
+      <div class="onboarding-brand">
+        <span class="brand-mark" aria-hidden="true">🎩</span>
+        <span class="brand-name">AI Butler</span>
+      </div>
+      <h2 id="onboarding-title">Let's get you set up</h2>
+      <p class="onboarding-sub">One quick check before you start chatting.</p>
+
+      <section class="onboarding-section">
+        <h3>1. Your model</h3>
+        <div class="onboarding-model">
+          <span id="onboarding-model-dot" class="onboarding-dot" aria-hidden="true"></span>
+          <div class="onboarding-model-text">
+            <div id="onboarding-model-title">Checking your model…</div>
+            <div id="onboarding-model-detail" class="onboarding-model-detail">Connecting to AI Butler…</div>
+          </div>
+        </div>
+        <button type="button" id="onboarding-refresh" class="linklike">↻ Check again</button>
+      </section>
+
+      <section class="onboarding-section">
+        <h3>2. Cloud API key <span class="onboarding-optional">optional</span></h3>
+        <p class="onboarding-hint">Local models are free and run on your machine. Add a cloud key only if you want stronger reasoning — it is stored in your encrypted vault.</p>
+        <div class="onboarding-form">
+          <select id="onboarding-provider" aria-label="Cloud provider">
+            <option value="">Skip — keep current model</option>
+            <option value="anthropic">Anthropic Claude</option>
+            <option value="openai">OpenAI GPT</option>
+          </select>
+          <input type="password" id="onboarding-api-key" placeholder="Paste API key (leave blank to skip)" autocomplete="off" aria-label="API key">
+          <button type="button" id="onboarding-save-key" class="btn-secondary">Save key</button>
+        </div>
+        <div id="onboarding-key-msg" class="onboarding-msg" role="status"></div>
+      </section>
+
+      <section class="onboarding-section">
+        <h3>3. Safe defaults</h3>
+        <ul id="onboarding-defaults" class="onboarding-defaults">
+          <li>WebChat only — no extra channels enabled</li>
+          <li>Shell commands limited to a read-only allowlist</li>
+          <li>One turn at a time; dangerous actions stay off or require your PIN</li>
+        </ul>
+      </section>
+
+      <div id="onboarding-error" class="onboarding-error" role="alert" hidden></div>
+      <button type="button" id="onboarding-ready" class="onboarding-primary">Start using AI Butler</button>
+    </div>
+  </div>
 <script src="/static/chat.js"></script>
 </body>
 </html>

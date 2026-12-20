@@ -37,12 +37,12 @@ CGO_ENABLED=0 go build -o aibutler .
 # AI Butler v0.6.0 starting...
 # Scheduler started.
 #
-# WebChat: http://localhost:3377
+# WebChat: http://127.0.0.1:3377/auth/handoff?code=...
 #
 # Ready. Press Ctrl+C to stop.
 ```
 
-Open the WebChat URL in your browser and send a message.
+Open the WebChat **handoff link** printed in the terminal in your browser. The link sets an `HttpOnly` session cookie; opening `http://localhost:3377` directly without it returns `401 Unauthorized` by default. (`aibutler status` reprints the link for a running instance.)
 
 ## What just happened
 

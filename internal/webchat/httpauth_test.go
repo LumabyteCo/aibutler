@@ -1,6 +1,7 @@
 package webchat
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -70,5 +71,47 @@ func TestRequireLocalAuth(t *testing.T) {
 				t.Errorf("status = %d, want %d (body: %s)", rec.Code, tc.wantStatus, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestRequireLocalAuthOrSessionSessionWorksWithoutBearer(t *testing.T) {
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	// Browser session succeeds even when the local bearer token is unavailable.
+	req := httptest.NewRequest(http.MethodPost, "http://localhost:3377/api/setup/complete", nil)
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(context.WithValue(req.Context(), localSessionCtxKey{}, true))
+	rec := httptest.NewRecorder()
+	RequireLocalAuthOrSession("", nil, ok).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("session with empty bearer token = %d, want 200", rec.Code)
+	}
+
+	// Without a session, an empty token still fails closed.
+	noSession := httptest.NewRequest(http.MethodGet, "http://localhost:3377/api/setup/status", nil)
+	rec = httptest.NewRecorder()
+	RequireLocalAuthOrSession("", nil, ok).ServeHTTP(rec, noSession)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("no session + empty bearer token = %d, want 503", rec.Code)
+	}
+
+	// Session requests still go through the JSON-content-type and origin checks.
+	plain := httptest.NewRequest(http.MethodPost, "http://localhost:3377/api/setup/complete", nil)
+	plain.Header.Set("Content-Type", "text/plain")
+	plain = plain.WithContext(context.WithValue(plain.Context(), localSessionCtxKey{}, true))
+	rec = httptest.NewRecorder()
+	RequireLocalAuthOrSession("tok", nil, ok).ServeHTTP(rec, plain)
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("session simple POST = %d, want 415", rec.Code)
+	}
+	cross := httptest.NewRequest(http.MethodPost, "http://localhost:3377/api/setup/complete", nil)
+	cross.Header.Set("Content-Type", "application/json")
+	cross.Header.Set("Origin", "http://evil.example")
+	cross = cross.WithContext(context.WithValue(cross.Context(), localSessionCtxKey{}, true))
+	rec = httptest.NewRecorder()
+	RequireLocalAuthOrSession("tok", nil, ok).ServeHTTP(rec, cross)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("session cross-origin POST = %d, want 403", rec.Code)
 	}
 }

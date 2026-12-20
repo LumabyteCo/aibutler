@@ -131,7 +131,7 @@ AI Butler acts on your computer through a tiered automation model, preferring th
 
 |   |   |
 |---|---|
-| **Tests passing** (race-free) | 2,365 |
+| **Tests passing** (race-free) | 2,373 |
 | **Go packages** | 143 |
 | **SQLite tables** | 79 |
 | **Internal security audit passes** | 59 |
@@ -150,7 +150,7 @@ cd aibutler && CGO_ENABLED=0 go build -o aibutler .
 ./aibutler vault set anthropic_api_key sk-ant-... && ./aibutler start
 ```
 
-Then open [http://localhost:3377](http://localhost:3377). That's it. You're chatting with your own personal AI in under a minute.
+Then open the **handoff link** printed in the terminal (`http://127.0.0.1:3377/auth/handoff?code=…`). It sets a local session cookie and finishes first-run onboarding — that's it, you're chatting with your own personal AI in under a minute. (Opening `http://localhost:3377` directly returns `401` by default.)
 
 ### Prefer a guided walkthrough with screenshots?
 
