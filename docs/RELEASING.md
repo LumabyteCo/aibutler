@@ -195,7 +195,7 @@ Optional but recommended when touching security-sensitive code:
   (not the website HTML), and `https://get.aibutler.dev/install.ps1` should
   return the PowerShell installer. `get.aibutler.dev` must be attached to
   the `aibutler-website` Vercel project with a DNS CNAME pointed at Vercel;
-  `website/vercel.json` handles the host-specific root rewrite.
+  `website/vercel.json` handles the host-specific root redirect to `/install.sh`.
 - Smoke-test the installer in a clean temp home with
   `AIBUTLER_VERSION=v0.9.0 AIBUTLER_NO_UP=1 AIBUTLER_INSTALL_DIR="$TMP/bin"`
   (and `curl -fsSL https://get.aibutler.dev | sh`) and confirm the installed
