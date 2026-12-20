@@ -12,7 +12,7 @@ import (
 func TestWriteInitialLocalConfig(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
-	if err := config.WriteInitialLocalConfig(path, "llama3.2:3b", "http://127.0.0.1:11500/"); err != nil {
+	if err := config.WriteInitialLocalConfig(path, "qwen3.5:2b-q8_0", "http://127.0.0.1:11500/", "nomic-embed-text:v1.5"); err != nil {
 		t.Fatalf("WriteInitialLocalConfig: %v", err)
 	}
 	fi, err := os.Stat(path)
@@ -29,7 +29,7 @@ func TestWriteInitialLocalConfig(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("config.Validate: %v", err)
 	}
-	if cfg.Settings.Model != "ollama/llama3.2:3b" {
+	if cfg.Settings.Model != "ollama/qwen3.5:2b-q8_0" {
 		t.Errorf("model = %q", cfg.Settings.Model)
 	}
 	if cfg.Settings.AgentMode != "auto" {
@@ -46,7 +46,22 @@ func TestWriteInitialLocalConfig(t *testing.T) {
 	}
 
 	// Must not overwrite an existing config.
-	if err := config.WriteInitialLocalConfig(path, "llama3.2:3b", ""); !errors.Is(err, os.ErrExist) {
+	if err := config.WriteInitialLocalConfig(path, "llama3.2:3b", "", "nomic-embed-text:v1.5"); !errors.Is(err, os.ErrExist) {
 		t.Errorf("second WriteInitialLocalConfig err = %v, want os.ErrExist", err)
+	}
+}
+
+func TestWriteInitialLocalConfigWithoutEmbedding(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := config.WriteInitialLocalConfig(path, "llama3.2:3b", "http://127.0.0.1:11434", ""); err != nil {
+		t.Fatalf("WriteInitialLocalConfig: %v", err)
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	if cfg.Configurations.Embedding.Provider != "" || cfg.Configurations.Embedding.Model != "" {
+		t.Errorf("embedding should be omitted when empty: %+v", cfg.Configurations.Embedding)
 	}
 }

@@ -13,7 +13,7 @@ import (
 // up` run using a local Ollama model and the local embedding model. It
 // refuses to overwrite an existing config (O_CREATE|O_EXCL), so user edits
 // are never clobbered.
-func WriteInitialLocalConfig(path, chatModel, ollamaBaseURL string) error {
+func WriteInitialLocalConfig(path, chatModel, ollamaBaseURL, embeddingModel string) error {
 	chatModel = strings.TrimSpace(chatModel)
 	if chatModel == "" {
 		return fmt.Errorf("config: chat model is required")
@@ -27,6 +27,23 @@ func WriteInitialLocalConfig(path, chatModel, ollamaBaseURL string) error {
 		base = "http://127.0.0.1:11434"
 	}
 
+	configurations := map[string]any{
+		"web": map[string]any{
+			"port":         3377,
+			"bind_address": "localhost",
+		},
+		"models": map[string]any{
+			"primary":  modelRef,
+			"base_url": base,
+		},
+	}
+	if embeddingModel = strings.TrimSpace(embeddingModel); embeddingModel != "" {
+		configurations["embedding"] = map[string]any{
+			"provider": "ollama",
+			"model":    embeddingModel,
+			"base_url": base,
+		}
+	}
 	doc := map[string]any{
 		"settings": map[string]any{
 			"persona_name":    "Butler",
@@ -36,21 +53,7 @@ func WriteInitialLocalConfig(path, chatModel, ollamaBaseURL string) error {
 			"agent_mode":      "auto",
 			"active_channels": []string{"webchat"},
 		},
-		"configurations": map[string]any{
-			"web": map[string]any{
-				"port":         3377,
-				"bind_address": "localhost",
-			},
-			"models": map[string]any{
-				"primary":  modelRef,
-				"base_url": base,
-			},
-			"embedding": map[string]any{
-				"provider": "ollama",
-				"model":    "nomic-embed-text:v1.5",
-				"base_url": base,
-			},
-		},
+		"configurations": configurations,
 	}
 	data, err := yaml.Marshal(doc)
 	if err != nil {

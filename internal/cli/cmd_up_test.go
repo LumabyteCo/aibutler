@@ -156,3 +156,31 @@ func TestProvisionLocalModelsMissingBinaryError(t *testing.T) {
 }
 
 var _ = fmt.Sprintf
+
+func TestProvisionLocalModelsFallsBackToNextInstalledCatalogModel(t *testing.T) {
+	second := localmodels.ChatCatalog()[1]
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/tags" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"models": []localmodels.Tag{
+			{Name: second.Name, Digest: second.Digest},
+			{Name: localmodels.EmbeddingModel, Digest: localmodels.EmbeddingDigest},
+		}})
+	}))
+	defer srv.Close()
+	t.Setenv("OLLAMA_HOST", srv.URL)
+
+	var buf bytes.Buffer
+	rt, err := provisionLocalModels(t.TempDir(), "", &buf)
+	if err != nil {
+		t.Fatalf("provisionLocalModels: %v", err)
+	}
+	if rt.chatModel != second.Name {
+		t.Errorf("chatModel = %q, want fallback %q", rt.chatModel, second.Name)
+	}
+	if rt.embeddingModel != localmodels.EmbeddingModel {
+		t.Errorf("embeddingModel = %q", rt.embeddingModel)
+	}
+}

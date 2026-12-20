@@ -114,18 +114,27 @@ func CmdUp(dataDir string, args []string, w io.Writer) error {
 	if !opts.noModels && !configExists {
 		rt, err := provisionLocalModels(dataDir, opts.model, w)
 		if err != nil {
-			return err
-		}
-		ollamaRT = rt
-		defer func() {
-			if !keepOllama {
-				stopManagedOllamaProc(ollamaRT)
+			// Keep the app launchable even if no local model can be prepared
+			// (offline first run, unsupported Ollama, etc.): start the UI and
+			// let the user configure a provider from the browser.
+			fmt.Fprintf(w, "Warning: local model provisioning failed: %v\nContinuing startup without auto-configured local models.\n", err)
+		} else {
+			ollamaRT = rt
+			defer func() {
+				if !keepOllama {
+					stopManagedOllamaProc(ollamaRT)
+				}
+			}()
+			if err := config.WriteInitialLocalConfig(cfgPath, rt.chatModel, rt.baseURL, rt.embeddingModel); err != nil {
+				fmt.Fprintf(w, "Warning: could not write initial config: %v\nContinuing startup.\n", err)
+			} else {
+				emb := rt.embeddingModel
+				if emb == "" {
+					emb = "none"
+				}
+				fmt.Fprintf(w, "Config: created %s (local Ollama %s, chat %s, embeddings %s)\n", cfgPath, rt.baseURL, rt.chatModel, emb)
 			}
-		}()
-		if err := config.WriteInitialLocalConfig(cfgPath, rt.chatModel, rt.baseURL); err != nil {
-			return fmt.Errorf("write initial config: %w", err)
 		}
-		fmt.Fprintf(w, "Config: created %s (local Ollama %s, model %s)\n", cfgPath, rt.baseURL, rt.chatModel)
 	} else if opts.noModels {
 		fmt.Fprintln(w, "Models: skipped (--no-models).")
 	}
@@ -358,10 +367,11 @@ func CmdDoctor(dataDir string, _ []string, w io.Writer) error {
 var findOllamaBinary = localmodels.FindBinary
 
 type managedOllama struct {
-	baseURL   string
-	pid       int
-	managed   bool
-	chatModel string
+	baseURL        string
+	pid            int
+	managed        bool
+	chatModel      string
+	embeddingModel string
 }
 
 func discoverOllamaBaseURL() string {
@@ -420,22 +430,49 @@ func provisionLocalModels(dataDir, chatModel string, w io.Writer) (*managedOllam
 		client = localmodels.NewClient(base)
 	}
 
-	specs := localmodels.DefaultSpecs(chatModel)
-	resolved, err := localmodels.Ensure(ctx, client, specs, modelProgressPrinter(w))
+	progress := modelProgressPrinter(w)
+	chatResolved, warns, err := localmodels.EnsureFirst(ctx, client, localmodels.ChatSpecs(chatModel), progress)
+	for _, warn := range warns {
+		fmt.Fprintf(w, "  note: %s\n", warn)
+	}
+	if err != nil {
+		// Last resort for "always launch": any installed non-embedding model,
+		// even if it is not in the curated catalog.
+		if tags, terr := client.Tags(ctx); terr == nil {
+			if name, ok := localmodels.FirstInstalledChat(tags); ok {
+				if res, w2, err2 := localmodels.EnsureFirst(ctx, client, []localmodels.Spec{{Name: name, Role: "chat"}}, progress); err2 == nil {
+					for _, warn := range w2 {
+						fmt.Fprintf(w, "  note: %s\n", warn)
+					}
+					fmt.Fprintf(w, "  warning: using installed fallback model %s (not in curated catalog)\n", res.Name)
+					chatResolved = res
+					err = nil
+				}
+			}
+		}
+	}
 	if err != nil {
 		if rt.managed {
 			stopManagedOllamaProc(rt)
 		}
-		return nil, fmt.Errorf("provision local models: %w", err)
+		return nil, fmt.Errorf("provision chat model: %w", err)
 	}
-	names := make([]string, 0, len(resolved))
-	for _, r := range resolved {
-		names = append(names, r.Name)
+	rt.chatModel = chatResolved.Name
+
+	embResolved, embWarns, embErr := localmodels.EnsureFirst(ctx, client, localmodels.EmbeddingSpecs(), progress)
+	for _, warn := range embWarns {
+		fmt.Fprintf(w, "  note: %s\n", warn)
 	}
-	if rt.chatModel == "" {
-		rt.chatModel = resolved[0].Name
+	if embErr != nil {
+		fmt.Fprintf(w, "  warning: no embedding model available (%v); chat will work, vector memory waits for one\n", embErr)
+	} else {
+		rt.embeddingModel = embResolved.Name
 	}
-	fmt.Fprintf(w, "Models ready: %s\n", strings.Join(names, ", "))
+	if rt.embeddingModel != "" {
+		fmt.Fprintf(w, "Models ready: chat=%s, embeddings=%s\n", rt.chatModel, rt.embeddingModel)
+	} else {
+		fmt.Fprintf(w, "Models ready: chat=%s (no embeddings)\n", rt.chatModel)
+	}
 	return rt, nil
 }
 

@@ -35,7 +35,7 @@ aibutler doctor
 | `--port auto` | `auto` | Prefer `web.port` (default 3377); if busy try the next free port up to 100 attempts; bind the first successful socket. |
 | `--port <n>` | — | Use a specific port; fail with a clear message if it is busy. |
 | `--no-open` | off | Never launch a browser; still print the clickable handoff URL. Browser launch is also skipped when stdout is not a TTY or when `SSH_CONNECTION` / `SSH_TTY` is set (prints an `ssh -L` tunnel hint instead). |
-| `--model <name>` | `llama3.2:3b` | Local chat model to provision on a fresh data dir (custom models are checked for presence; curated defaults are digest-pinned). |
+| `--model <name>` | installed-first, else `qwen3.5:2b-q8_0` | Local chat model to try first on a fresh data dir (custom models are unpinned; the curated fallback catalog is tried next). |
 | `--no-models` | off | Skip Ollama detection/provisioning and config bootstrap (use an existing config or cloud provider). |
 
 Environment overrides (read by `aibutler run`/`Bootstrap`, set by `up`):
@@ -64,7 +64,7 @@ runtime metadata are written `0600` with atomic temp-file + rename.
 | `instance.json` | Running instance state (below). Removed on clean shutdown; stale files are detected by process/health checks. |
 | `instance.lock` | Atomic `O_CREATE\|O_EXCL` single-instance lock containing the owner PID. Stale locks are cleared only when the PID is gone. |
 | `aibutler.log` | Detached child stdout/stderr (redacted by the existing log writer). |
-| `config.yaml` | Optional user config; unchanged by `up` in PR 1 (defaults already select `webchat` and `agent_mode: auto`). |
+| `config.yaml` | Optional user config; created by `up` only when missing on a fresh data dir (auto mode, webchat, local chat/embedding models), never overwritten. |
 
 `instance.json` schema:
 
@@ -147,20 +147,38 @@ Implemented for fresh data dirs (no `config.yaml`):
   `<dataDir>/ollama.log`, and record PID/managed in `instance.json`; `stop`
   terminates only the managed process. Missing binary gives an actionable
   error and suggests `--no-models` + a cloud provider.
-- **Pinned model set.** Default light tier: `llama3.2:3b` (chat) and
-  `nomic-embed-text:v1.5` (embeddings), each with an expected Ollama registry
-  digest. Present models are verified against the pin; a mismatch refuses
-  with an explanatory error. Missing models are pulled through streaming
-  `POST /api/pull` with progress; after pull the digest is re-verified via
-  `/api/tags`. Custom `--model` names are verified for presence only.
+- **Filtered model catalog (checked 2026-12-20).** Sourced from
+  `https://ollama.com/search?c=local&c=tools&s=8` and
+  `https://ollama.com/search?c=embedding&c=local`: local only (never cloud),
+  tools-capable for chat, download ≤ 4 GB for chat and ≤ 1 GB for embeddings.
+  Ordered chat fallbacks: `qwen3.5:2b-q8_0`, `qwen3:4b`, `llama3.2:3b`,
+  `lfm3:1.7b-q8_0`, `qwen3:1.7b`, `qwen2.5:3b`. Ordered embedding fallbacks:
+  `nomic-embed-text:v1.5`, `embeddinggemma-2:270m-q8_0-text`,
+  `mxbai-embed-large:latest`, `all-minilm:l6-v2`. A custom `--model` is
+  tried first, then the catalog (deduplicated).
+- **Digest pins.** Curated entries carry the full manifest SHA-256 (matching
+  the 12-char prefix on `ollama.com/library/<model>/tags`) and are verified
+  via `/api/tags` before/after pull; custom models are presence-checked only.
+- **Installed-first.** Any already-installed catalog candidate with a
+  matching digest is used immediately — no download, works offline.
+- **Fallback, not hard failure.** Pull errors (network/unsupported model),
+  digest drift, or missing tags are noted and the next candidate is tried.
+  If every pinned candidate fails but a candidate exists with a changed
+  upstream digest, it is used with an explicit “unpinned fallback” warning.
+  As a last resort any installed non-embedding model is used. Embedding
+  failure degrades gracefully: chat still works and vector memory waits for
+  an embedding model.
+- **Always launch.** If no chat model can be prepared at all (e.g., offline
+  first run with no models), `up` prints a warning and still starts the
+  app/UI without auto-config so the user can configure a provider in the
+  browser.
 - **Minimal config bootstrap.** Only when `config.yaml` does not exist:
   write `0600` minimal YAML with `settings.model` /
   `configurations.models.primary = ollama/<model>`,
-  `configurations.models.base_url = http://127.0.0.1:<port>`,
-  `configurations.embedding = {provider: ollama, model:
-  nomic-embed-text:v1.5, base_url: …}`, `agent_mode: auto`,
-  `active_channels: [webchat]`, web bind `localhost:3377`. Existing configs
-  are never overwritten or modified by `up`.
+  `configurations.models.base_url = http://127.0.0.1:<port>`, embedding
+  config for the selected embedding model (omitted when none), `agent_mode:
+  auto`, `active_channels: [webchat]`, web bind `localhost:3377`. Existing
+  configs are never overwritten or modified by `up`.
 - **Not yet:** auto-install of Ollama, additional hardware tiers, model
   download disk/RAM preflight, API-key/provider fallback wizard, and model
   update management beyond digest pins.

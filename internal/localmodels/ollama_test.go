@@ -12,12 +12,15 @@ import (
 )
 
 type fakeOllama struct {
-	mu       sync.Mutex
-	models   []Tag
-	pullErr  string
-	pulled   []string
-	pullDig  string
-	pullSize int64
+	mu          sync.Mutex
+	models      []Tag
+	pullErr     string
+	pulled      []string
+	pullDig     string
+	pullSize    int64
+	failPullFor map[string]bool
+	pullDigFor  map[string]string
+	pullSizeFor map[string]int64
 }
 
 func (f *fakeOllama) handler(w http.ResponseWriter, r *http.Request) {
@@ -36,7 +39,18 @@ func (f *fakeOllama) handler(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.pulled = append(f.pulled, req.Name)
 		pullErr, pullDig, pullSize := f.pullErr, f.pullDig, f.pullSize
+		if d, ok := f.pullDigFor[req.Name]; ok {
+			pullDig = d
+		}
+		if sz, ok := f.pullSizeFor[req.Name]; ok {
+			pullSize = sz
+		}
+		fail := f.failPullFor[req.Name]
 		f.mu.Unlock()
+		if fail {
+			http.Error(w, "simulated pull failure", http.StatusInternalServerError)
+			return
+		}
 		if pullErr != "" {
 			http.Error(w, pullErr, http.StatusInternalServerError)
 			return
@@ -187,5 +201,165 @@ func TestEnsureCustomModelUnpinned(t *testing.T) {
 	}
 	if len(resolved) != 1 || resolved[0].Digest != "customdigest" {
 		t.Errorf("resolved = %+v", resolved)
+	}
+}
+
+func TestCatalogFilterCriteriaAndPins(t *testing.T) {
+	hex64 := func(s string) bool {
+		if len(s) != 64 {
+			return false
+		}
+		for _, c := range s {
+			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+				return false
+			}
+		}
+		return true
+	}
+	seen := map[string]bool{}
+	for _, opt := range ChatCatalog() {
+		if seen[opt.Name] {
+			t.Errorf("duplicate chat catalog model %q", opt.Name)
+		}
+		seen[opt.Name] = true
+		if opt.SizeMB <= 0 || opt.SizeMB > MaxChatSizeMB {
+			t.Errorf("%s size %dMB exceeds chat filter %dMB", opt.Name, opt.SizeMB, MaxChatSizeMB)
+		}
+		if !hex64(opt.Digest) {
+			t.Errorf("%s digest %q is not a 64-hex manifest SHA", opt.Name, opt.Digest)
+		}
+		hasTools := false
+		for _, c := range opt.Capabilities {
+			if c == "tools" {
+				hasTools = true
+			}
+		}
+		if !hasTools {
+			t.Errorf("%s missing tools capability in catalog metadata", opt.Name)
+		}
+	}
+	if ChatCatalog()[0].Name != PreferredChatModel {
+		t.Errorf("first chat candidate = %q, want %q", ChatCatalog()[0].Name, PreferredChatModel)
+	}
+	seen = map[string]bool{}
+	for _, opt := range EmbeddingCatalog() {
+		if seen[opt.Name] {
+			t.Errorf("duplicate embedding catalog model %q", opt.Name)
+		}
+		seen[opt.Name] = true
+		if opt.SizeMB <= 0 || opt.SizeMB > MaxEmbeddingSizeMB {
+			t.Errorf("%s size %dMB exceeds embedding filter %dMB", opt.Name, opt.SizeMB, MaxEmbeddingSizeMB)
+		}
+		if !hex64(opt.Digest) {
+			t.Errorf("%s digest %q is not a 64-hex manifest SHA", opt.Name, opt.Digest)
+		}
+	}
+}
+
+func TestChatSpecsCustomFirstThenCatalog(t *testing.T) {
+	specs := ChatSpecs("my-custom:latest")
+	if len(specs) != len(ChatCatalog())+1 {
+		t.Fatalf("len(ChatSpecs) = %d, want %d", len(specs), len(ChatCatalog())+1)
+	}
+	if specs[0].Name != "my-custom:latest" || specs[0].Digest != "" {
+		t.Errorf("custom spec = %+v", specs[0])
+	}
+	// A custom name equal to a catalog entry keeps its pin and no duplicate.
+	specs = ChatSpecs(PreferredChatModel)
+	if specs[0].Digest != PreferredChatDigest {
+		t.Errorf("catalog custom spec lost digest pin: %+v", specs[0])
+	}
+	seen := map[string]bool{}
+	for _, s := range specs {
+		if seen[s.Name] {
+			t.Errorf("duplicate spec %q", s.Name)
+		}
+		seen[s.Name] = true
+	}
+}
+
+func TestEnsureFirstFallsBackWhenPullFails(t *testing.T) {
+	first := ChatCatalog()[0]
+	second := ChatCatalog()[1]
+	f := &fakeOllama{
+		failPullFor: map[string]bool{first.Name: true},
+		pullDigFor:  map[string]string{second.Name: second.Digest},
+		pullSizeFor: map[string]int64{second.Name: 1000},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(f.handler))
+	defer srv.Close()
+
+	specs := []Spec{first.Spec, second.Spec}
+	var events []Event
+	res, warnings, err := EnsureFirst(context.Background(), NewClient(srv.URL), specs, func(ev Event) { events = append(events, ev) })
+	if err != nil {
+		t.Fatalf("EnsureFirst: %v", err)
+	}
+	if res.Name != second.Name || res.Digest != second.Digest {
+		t.Errorf("resolved = %+v, want %s", res, second.Name)
+	}
+	if len(warnings) == 0 || !strings.Contains(strings.Join(warnings, ";"), first.Name) {
+		t.Errorf("warnings = %v, want first pull failure noted", warnings)
+	}
+	if len(f.pulled) != 2 || f.pulled[0] != first.Name || f.pulled[1] != second.Name {
+		t.Errorf("pulled = %v", f.pulled)
+	}
+	if len(events) == 0 {
+		t.Error("expected progress events")
+	}
+}
+
+func TestEnsureFirstPrefersInstalledWithMatchingPin(t *testing.T) {
+	first := ChatCatalog()[0]
+	second := ChatCatalog()[1]
+	f := &fakeOllama{models: []Tag{
+		{Name: first.Name, Digest: "wrongdigest"},
+		{Name: second.Name, Digest: second.Digest},
+	}}
+	srv := httptest.NewServer(http.HandlerFunc(f.handler))
+	defer srv.Close()
+	res, warnings, err := EnsureFirst(context.Background(), NewClient(srv.URL), []Spec{first.Spec, second.Spec}, nil)
+	if err != nil {
+		t.Fatalf("EnsureFirst: %v", err)
+	}
+	if res.Name != second.Name {
+		t.Errorf("resolved = %+v, want %s", res, second.Name)
+	}
+	if len(warnings) == 0 || !strings.Contains(strings.Join(warnings, ";"), first.Name) {
+		t.Errorf("warnings = %v, want mismatch noted", warnings)
+	}
+	if len(f.pulled) != 0 {
+		t.Errorf("should not pull when an installed candidate matched: %v", f.pulled)
+	}
+}
+
+func TestEnsureFirstUnpinnedLastResortOnDrift(t *testing.T) {
+	first := ChatCatalog()[0]
+	f := &fakeOllama{models: []Tag{{Name: first.Name, Digest: "driftingdigest"}}}
+	srv := httptest.NewServer(http.HandlerFunc(f.handler))
+	defer srv.Close()
+	res, warnings, err := EnsureFirst(context.Background(), NewClient(srv.URL), []Spec{first.Spec}, nil)
+	if err != nil {
+		t.Fatalf("EnsureFirst: %v", err)
+	}
+	if res.Name != first.Name || res.Digest != "driftingdigest" {
+		t.Errorf("resolved = %+v", res)
+	}
+	if !strings.Contains(strings.Join(warnings, ";"), "unpinned fallback") {
+		t.Errorf("warnings = %v, want unpinned fallback warning", warnings)
+	}
+}
+
+func TestFirstInstalledChatSkipsEmbeddings(t *testing.T) {
+	tags := []Tag{
+		{Name: EmbeddingModel},
+		{Name: "mxbai-embed-large:latest"},
+		{Name: "qwen3:4b"},
+	}
+	if got, ok := FirstInstalledChat(tags); !ok || got != "qwen3:4b" {
+		t.Errorf("FirstInstalledChat = %q %v, want qwen3:4b", got, ok)
+	}
+	if _, ok := FirstInstalledChat([]Tag{{Name: EmbeddingModel}}); ok {
+		t.Error("embedding model should not be chosen as chat fallback")
 	}
 }
