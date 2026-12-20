@@ -2,9 +2,15 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/LumabyteCo/aibutler/internal/localmodels"
 )
 
 func TestParseUpOptions(t *testing.T) {
@@ -16,11 +22,11 @@ func TestParseUpOptions(t *testing.T) {
 		t.Errorf("defaults = %+v", opts)
 	}
 
-	opts, err = parseUpOptions([]string{"--port", "3400", "--no-open"})
+	opts, err = parseUpOptions([]string{"--port", "3400", "--no-open", "--model", "custom:1b", "--no-models"})
 	if err != nil {
 		t.Fatalf("parse explicit: %v", err)
 	}
-	if opts.autoPort || opts.port != 3400 || !opts.noOpen {
+	if opts.autoPort || opts.port != 3400 || !opts.noOpen || opts.model != "custom:1b" || !opts.noModels {
 		t.Errorf("explicit = %+v", opts)
 	}
 
@@ -92,3 +98,61 @@ func TestCmdDoctorRedactsSecrets(t *testing.T) {
 		}
 	}
 }
+
+func TestProvisionLocalModelsReusesExistingOllama(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/tags" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"models": []localmodels.Tag{
+			{Name: localmodels.LightChatModel, Digest: localmodels.LightChatDigest},
+			{Name: localmodels.EmbeddingModel, Digest: localmodels.EmbeddingDigest},
+		}})
+	}))
+	defer srv.Close()
+	t.Setenv("OLLAMA_HOST", srv.URL)
+
+	var buf bytes.Buffer
+	rt, err := provisionLocalModels(t.TempDir(), "", &buf)
+	if err != nil {
+		t.Fatalf("provisionLocalModels: %v", err)
+	}
+	if rt.baseURL != localmodels.NormalizeBaseURL(srv.URL) {
+		t.Errorf("baseURL = %q, want %q", rt.baseURL, localmodels.NormalizeBaseURL(srv.URL))
+	}
+	if rt.chatModel != localmodels.LightChatModel {
+		t.Errorf("chatModel = %q, want %q", rt.chatModel, localmodels.LightChatModel)
+	}
+	if rt.managed || rt.pid != 0 {
+		t.Errorf("existing Ollama must not be managed: %+v", rt)
+	}
+	out := buf.String()
+	for _, want := range []string{"using existing instance", "already installed", "Models ready"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestProvisionLocalModelsMissingBinaryError(t *testing.T) {
+	// Point at a closed port and inject a missing-binary result.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	url := srv.URL
+	srv.Close()
+	t.Setenv("OLLAMA_HOST", url)
+	oldFind := findOllamaBinary
+	findOllamaBinary = func() (string, error) { return "", fmt.Errorf("ollama executable not found") }
+	defer func() { findOllamaBinary = oldFind }()
+
+	var buf bytes.Buffer
+	_, err := provisionLocalModels(t.TempDir(), "", &buf)
+	if err == nil {
+		t.Fatal("expected error when Ollama is unreachable and binary missing")
+	}
+	if !strings.Contains(err.Error(), "Ollama") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+var _ = fmt.Sprintf

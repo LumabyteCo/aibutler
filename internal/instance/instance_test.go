@@ -17,14 +17,17 @@ import (
 func TestStateRoundTripAndPermissions(t *testing.T) {
 	dir := t.TempDir()
 	st := &State{
-		Version:      "0.8.0",
-		InstanceID:   "inst-1",
-		PID:          os.Getpid(),
-		Bind:         "127.0.0.1",
-		Port:         3377,
-		URL:          BaseURL("127.0.0.1", 3377),
-		HandoffToken: "tok-1",
-		StartedAt:    time.Now().UTC().Truncate(time.Second),
+		Version:       "0.8.0",
+		InstanceID:    "inst-1",
+		PID:           os.Getpid(),
+		Bind:          "127.0.0.1",
+		Port:          3377,
+		URL:           BaseURL("127.0.0.1", 3377),
+		HandoffToken:  "tok-1",
+		StartedAt:     time.Now().UTC().Truncate(time.Second),
+		OllamaURL:     "http://127.0.0.1:11434",
+		OllamaPID:     4242,
+		OllamaManaged: true,
 	}
 	if err := WriteState(dir, st); err != nil {
 		t.Fatalf("WriteState: %v", err)
@@ -40,7 +43,8 @@ func TestStateRoundTripAndPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadState: %v", err)
 	}
-	if got.InstanceID != st.InstanceID || got.Port != st.Port || got.HandoffToken != st.HandoffToken {
+	if got.InstanceID != st.InstanceID || got.Port != st.Port || got.HandoffToken != st.HandoffToken ||
+		got.OllamaURL != st.OllamaURL || got.OllamaPID != st.OllamaPID || got.OllamaManaged != st.OllamaManaged {
 		t.Errorf("state round-trip mismatch: %+v", got)
 	}
 	if got.URL != "http://127.0.0.1:3377" {

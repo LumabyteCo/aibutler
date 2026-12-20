@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/LumabyteCo/aibutler/internal/config"
 	"github.com/LumabyteCo/aibutler/internal/instance"
+	"github.com/LumabyteCo/aibutler/internal/localmodels"
 )
 
 type upOptions struct {
@@ -26,6 +28,8 @@ type upOptions struct {
 	port         int
 	noOpen       bool
 	explicitPort bool
+	model        string
+	noModels     bool
 }
 
 func parseUpOptions(args []string) (upOptions, error) {
@@ -33,10 +37,12 @@ func parseUpOptions(args []string) (upOptions, error) {
 	fs.SetOutput(io.Discard)
 	portSpec := fs.String("port", "auto", "port number or 'auto'")
 	noOpen := fs.Bool("no-open", false, "do not open a browser")
+	model := fs.String("model", "", "local chat model to provision (default llama3.2:3b)")
+	noModels := fs.Bool("no-models", false, "skip Ollama detection and model provisioning")
 	if err := fs.Parse(args); err != nil {
 		return upOptions{}, err
 	}
-	opts := upOptions{autoPort: true, noOpen: *noOpen}
+	opts := upOptions{autoPort: true, noOpen: *noOpen, model: strings.TrimSpace(*model), noModels: *noModels}
 	spec := strings.TrimSpace(strings.ToLower(*portSpec))
 	if spec == "" || spec == "auto" {
 		return opts, nil
@@ -95,6 +101,35 @@ func CmdUp(dataDir string, args []string, w io.Writer) error {
 		_ = instance.RemoveState(dataDir)
 	}
 
+	// Fresh data dir (no config): detect/start Ollama, pull pinned models, and
+	// write a minimal local-model config. Existing user configs are honored
+	// untouched unless the user explicitly asks for --model? Keep untouched.
+	cfgPath := ConfigPath(dataDir)
+	configExists := false
+	if _, err := os.Stat(cfgPath); err == nil {
+		configExists = true
+	}
+	var ollamaRT *managedOllama
+	keepOllama := false
+	if !opts.noModels && !configExists {
+		rt, err := provisionLocalModels(dataDir, opts.model, w)
+		if err != nil {
+			return err
+		}
+		ollamaRT = rt
+		defer func() {
+			if !keepOllama {
+				stopManagedOllamaProc(ollamaRT)
+			}
+		}()
+		if err := config.WriteInitialLocalConfig(cfgPath, rt.chatModel, rt.baseURL); err != nil {
+			return fmt.Errorf("write initial config: %w", err)
+		}
+		fmt.Fprintf(w, "Config: created %s (local Ollama %s, model %s)\n", cfgPath, rt.baseURL, rt.chatModel)
+	} else if opts.noModels {
+		fmt.Fprintln(w, "Models: skipped (--no-models).")
+	}
+
 	instanceID, err := instance.NewToken()
 	if err != nil {
 		return err
@@ -125,6 +160,13 @@ func CmdUp(dataDir string, args []string, w io.Writer) error {
 	} else {
 		overrides["AIBUTLER_AUTO_PORT"] = "0"
 		overrides["AIBUTLER_WEB_PORT"] = strconv.Itoa(opts.port)
+	}
+	if ollamaRT != nil {
+		overrides["AIBUTLER_OLLAMA_URL"] = ollamaRT.baseURL
+		if ollamaRT.managed {
+			overrides["AIBUTLER_OLLAMA_PID"] = strconv.Itoa(ollamaRT.pid)
+			overrides["AIBUTLER_OLLAMA_MANAGED"] = "1"
+		}
 	}
 
 	cmd := exec.Command(exe, "run")
@@ -164,6 +206,7 @@ func CmdUp(dataDir string, args []string, w io.Writer) error {
 		}
 	}
 
+	keepOllama = true
 	handoffURL := instance.HandoffURL(st)
 	fmt.Fprintf(w, "AI Butler is running (PID %d, v%s).\nWebChat: %s\nLog file: %s\n", st.PID, st.Version, handoffURL, logPath)
 	if err := openBrowser(handoffURL, opts.noOpen, w); err != nil {
@@ -202,6 +245,7 @@ func CmdStop(dataDir string, _ []string, w io.Writer) error {
 		return err
 	}
 	if !instance.ProcessAlive(st.PID) || instance.LockOwner(dataDir) != st.PID {
+		stopManagedOllamaFromState(st, w)
 		_ = instance.RemoveState(dataDir)
 		_ = os.Remove(instance.LockPath(dataDir))
 		fmt.Fprintln(w, "AI Butler was not running; cleared stale state.")
@@ -217,6 +261,7 @@ func CmdStop(dataDir string, _ []string, w io.Writer) error {
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		if !instance.ProcessAlive(st.PID) {
+			stopManagedOllamaFromState(st, w)
 			_ = instance.RemoveState(dataDir)
 			_ = os.Remove(instance.LockPath(dataDir))
 			fmt.Fprintln(w, "AI Butler stopped.")
@@ -263,7 +308,9 @@ func CmdDoctor(dataDir string, _ []string, w io.Writer) error {
 	}
 
 	running := false
+	var instState *instance.State
 	if st, err := instance.ReadState(dataDir); err == nil {
+		instState = st
 		if err := instance.CheckHealth(context.Background(), st.URL, st.InstanceID, 2*time.Second); err == nil {
 			running = true
 			bind, port = st.Bind, st.Port
@@ -283,16 +330,20 @@ func CmdDoctor(dataDir string, _ []string, w io.Writer) error {
 		}
 	}
 
+	ollamaBase := localmodels.DefaultBaseURL
+	if instState != nil && instState.OllamaURL != "" {
+		ollamaBase = instState.OllamaURL
+	}
 	client := &http.Client{Timeout: 1500 * time.Millisecond}
-	if resp, err := client.Get("http://127.0.0.1:11434/api/tags"); err == nil {
+	if resp, err := client.Get(strings.TrimRight(ollamaBase, "/") + "/api/tags"); err == nil {
 		_ = resp.Body.Close()
 		if resp.StatusCode == http.StatusOK {
-			fmt.Fprintln(w, "  Ollama: reachable at http://127.0.0.1:11434")
+			fmt.Fprintf(w, "  Ollama: reachable at %s\n", ollamaBase)
 		} else {
 			fmt.Fprintf(w, "  Ollama: /api/tags returned HTTP %d\n", resp.StatusCode)
 		}
 	} else {
-		fmt.Fprintf(w, "  Ollama: not reachable (%v) — start Ollama or configure a cloud provider\n", err)
+		fmt.Fprintf(w, "  Ollama: not reachable at %s (%v) — start Ollama or configure a cloud provider\n", ollamaBase, err)
 	}
 
 	if fi, err := os.Stat(instance.LogPath(dataDir)); err == nil {
@@ -301,6 +352,173 @@ func CmdDoctor(dataDir string, _ []string, w io.Writer) error {
 		fmt.Fprintf(w, "  Log: %s (none yet)\n", instance.LogPath(dataDir))
 	}
 	return nil
+}
+
+// findOllamaBinary is a variable for tests; production uses localmodels.FindBinary.
+var findOllamaBinary = localmodels.FindBinary
+
+type managedOllama struct {
+	baseURL   string
+	pid       int
+	managed   bool
+	chatModel string
+}
+
+func discoverOllamaBaseURL() string {
+	if host := strings.TrimSpace(os.Getenv("OLLAMA_HOST")); host != "" {
+		if !strings.Contains(host, "://") {
+			host = "http://" + host
+		}
+		return localmodels.NormalizeBaseURL(host)
+	}
+	return localmodels.DefaultBaseURL
+}
+
+// provisionLocalModels reuses an existing Ollama or starts a user-level
+// loopback `ollama serve` on a free port, then ensures the pinned chat +
+// embedding models are present. It never installs Ollama or uses sudo.
+func provisionLocalModels(dataDir, chatModel string, w io.Writer) (*managedOllama, error) {
+	ctx := context.Background()
+	base := discoverOllamaBaseURL()
+	rt := &managedOllama{baseURL: base, chatModel: chatModel}
+	client := localmodels.NewClient(base)
+
+	if err := client.Reachable(ctx); err == nil {
+		fmt.Fprintf(w, "Ollama: using existing instance at %s\n", base)
+	} else {
+		bin, err := findOllamaBinary()
+		if err != nil {
+			return nil, fmt.Errorf("%w — install Ollama from https://ollama.com/download, or rerun with --no-models and configure a cloud provider", err)
+		}
+		ln, port, err := instance.ListenAuto("127.0.0.1", 11434, 50)
+		if err != nil {
+			return nil, err
+		}
+		_ = ln.Close()
+		logPath := filepath.Join(dataDir, "ollama.log")
+		lf, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+		if err != nil {
+			return nil, fmt.Errorf("open ollama log: %w", err)
+		}
+		cmd := exec.Command(bin, "serve")
+		cmd.Env = envWithOverrides(map[string]string{"OLLAMA_HOST": "127.0.0.1:" + strconv.Itoa(port)})
+		cmd.Stdout = lf
+		cmd.Stderr = lf
+		detachCommand(cmd)
+		if err := cmd.Start(); err != nil {
+			_ = lf.Close()
+			return nil, fmt.Errorf("start managed Ollama: %w", err)
+		}
+		_ = lf.Close()
+		base = "http://127.0.0.1:" + strconv.Itoa(port)
+		rt.baseURL, rt.pid, rt.managed = base, cmd.Process.Pid, true
+		if err := waitForOllama(ctx, localmodels.NewClient(base), 20*time.Second); err != nil {
+			stopManagedOllamaProc(rt)
+			return nil, err
+		}
+		fmt.Fprintf(w, "Ollama: started managed instance at %s (PID %d, log %s)\n", base, rt.pid, logPath)
+		client = localmodels.NewClient(base)
+	}
+
+	specs := localmodels.DefaultSpecs(chatModel)
+	resolved, err := localmodels.Ensure(ctx, client, specs, modelProgressPrinter(w))
+	if err != nil {
+		if rt.managed {
+			stopManagedOllamaProc(rt)
+		}
+		return nil, fmt.Errorf("provision local models: %w", err)
+	}
+	names := make([]string, 0, len(resolved))
+	for _, r := range resolved {
+		names = append(names, r.Name)
+	}
+	if rt.chatModel == "" {
+		rt.chatModel = resolved[0].Name
+	}
+	fmt.Fprintf(w, "Models ready: %s\n", strings.Join(names, ", "))
+	return rt, nil
+}
+
+func waitForOllama(ctx context.Context, c *localmodels.Client, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	var lastErr error
+	for {
+		if time.Now().After(deadline) {
+			if lastErr != nil {
+				return fmt.Errorf("Ollama did not become ready: %w", lastErr)
+			}
+			return fmt.Errorf("Ollama did not become ready")
+		}
+		per, cancel := context.WithTimeout(ctx, time.Second)
+		err := c.Reachable(per)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func modelProgressPrinter(w io.Writer) func(localmodels.Event) {
+	lastStatus := map[string]string{}
+	lastDecile := map[string]int64{}
+	return func(ev localmodels.Event) {
+		if ev.Total > 0 {
+			pct := ev.Completed * 100 / ev.Total
+			dec := pct / 10
+			if lastDecile[ev.Model] != dec || lastStatus[ev.Model] != ev.Status {
+				lastDecile[ev.Model] = dec
+				lastStatus[ev.Model] = ev.Status
+				fmt.Fprintf(w, "  %s: %s %d%%\n", ev.Model, ev.Status, pct)
+			}
+			return
+		}
+		if lastStatus[ev.Model] == ev.Status {
+			return
+		}
+		lastStatus[ev.Model] = ev.Status
+		switch ev.Status {
+		case "present":
+			fmt.Fprintf(w, "  %s: already installed\n", ev.Model)
+		case "ready":
+			fmt.Fprintf(w, "  %s: ready\n", ev.Model)
+		default:
+			fmt.Fprintf(w, "  %s: %s\n", ev.Model, ev.Status)
+		}
+	}
+}
+
+func stopManagedOllamaProc(rt *managedOllama) {
+	if rt == nil || !rt.managed || rt.pid <= 0 {
+		return
+	}
+	if !instance.ProcessAlive(rt.pid) {
+		return
+	}
+	if p, err := os.FindProcess(rt.pid); err == nil {
+		_ = terminateProcess(p)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && instance.ProcessAlive(rt.pid) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if instance.ProcessAlive(rt.pid) {
+		if p, err := os.FindProcess(rt.pid); err == nil {
+			_ = p.Kill()
+		}
+	}
+}
+
+func stopManagedOllamaFromState(st *instance.State, w io.Writer) {
+	if st == nil || !st.OllamaManaged || st.OllamaPID <= 0 {
+		return
+	}
+	if !instance.ProcessAlive(st.OllamaPID) {
+		return
+	}
+	stopManagedOllamaProc(&managedOllama{pid: st.OllamaPID, managed: true})
+	fmt.Fprintln(w, "Stopped managed Ollama.")
 }
 
 // openBrowser opens a validated local URL unless disabled, non-interactive,

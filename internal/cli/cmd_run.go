@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -237,15 +238,20 @@ func CmdRun(app *App, _ []string, w io.Writer) error {
 	// bound port may differ from the configured port in auto-port mode.
 	if app.webChatAdapter != nil && app.webChatAdapter.Port() > 0 {
 		bind := app.Config.Configurations.Web.BindAddress
+		ollamaPID, _ := strconv.Atoi(strings.TrimSpace(os.Getenv("AIBUTLER_OLLAMA_PID")))
+		ollamaManaged := strings.EqualFold(strings.TrimSpace(os.Getenv("AIBUTLER_OLLAMA_MANAGED")), "1") || strings.EqualFold(strings.TrimSpace(os.Getenv("AIBUTLER_OLLAMA_MANAGED")), "true")
 		st := &instance.State{
-			Version:      Version,
-			InstanceID:   app.instanceID,
-			PID:          os.Getpid(),
-			Bind:         bind,
-			Port:         app.webChatAdapter.Port(),
-			URL:          instance.BaseURL(bind, app.webChatAdapter.Port()),
-			HandoffToken: app.handoffToken,
-			StartedAt:    time.Now().UTC(),
+			Version:       Version,
+			InstanceID:    app.instanceID,
+			PID:           os.Getpid(),
+			Bind:          bind,
+			Port:          app.webChatAdapter.Port(),
+			URL:           instance.BaseURL(bind, app.webChatAdapter.Port()),
+			HandoffToken:  app.handoffToken,
+			StartedAt:     time.Now().UTC(),
+			OllamaURL:     strings.TrimSpace(os.Getenv("AIBUTLER_OLLAMA_URL")),
+			OllamaPID:     ollamaPID,
+			OllamaManaged: ollamaManaged,
 		}
 		if err := instance.WriteState(app.dataDir, st); err != nil {
 			log.Printf("instance: write state: %v", err)
