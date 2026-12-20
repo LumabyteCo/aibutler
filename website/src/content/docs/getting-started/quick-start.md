@@ -67,13 +67,13 @@ Scheduler started.
 Channel started: webchat
 LAN discovery started.
 
-WebChat: http://localhost:3377
-Dashboard: http://localhost:3377/api/dashboard/stats
+WebChat: http://127.0.0.1:3377/auth/handoff?code=...
+Dashboard: http://127.0.0.1:3377/api/dashboard/stats
 
 Ready. Press Ctrl+C to stop.
 ```
 
-Now open **[http://localhost:3377](http://localhost:3377)** in your browser.
+Now open the **handoff link** printed in the terminal. It exchanges the one-time code for an `HttpOnly; SameSite=Strict` session cookie, then redirects you to the UI (and the first-run onboarding screen). Opening `http://localhost:3377` directly returns `401 Unauthorized` by default.
 
 ## Step 4 — Your first chat
 

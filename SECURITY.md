@@ -64,8 +64,8 @@ All auth methods are implemented and pass unit tests. Real-world validation in p
 
 ### Local HTTP API and WebSocket protection
 
-- `/mcp/v2` and `/api/vscode/` require `Authorization: Bearer <token>` plus `Content-Type: application/json`, and reject cross-origin browser requests. The token is generated on first run and stored in the vault under `butler_http_token` (`aibutler vault get butler_http_token`).
-- `/api/setup/` requires the same bearer token once a configuration exists. First-run setup stays open until the wizard writes a configuration, then closes from that moment without a restart.
+- Local loopback launches require a per-run handoff link (`/auth/handoff?code=…`) exchanged for an `HttpOnly; SameSite=Strict` session cookie. WebChat, `/ws`, `/upload`, `/api/history`, and `/api/dashboard/` reject unauthenticated requests, and `Host` headers are validated against loopback names to block DNS rebinding.
+- `/mcp/v2`, `/api/vscode/`, and the browser onboarding wizard (`/api/setup/`) accept either that session cookie or `Authorization: Bearer <token>` (`butler_http_token`, generated on first run and stored in the vault via `aibutler vault get butler_http_token`). Both paths require `Content-Type: application/json` on POST and reject cross-origin browser requests. Setup mutations return `410 Gone` after onboarding completes (persisted in `settings.onboarding_completed`).
 - Loopback WebSocket connections enforce an origin allowlist; same-host browser pages and non-browser clients without an `Origin` header are unaffected.
 - The A2A HTTP server binds to `127.0.0.1` by default and applies per-IP rate limiting (100 requests/minute). Webchat authentication applies its own per-address rate limit.
 

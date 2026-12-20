@@ -27,14 +27,14 @@
 
 ---
 
-> **🚀 v0.8.0 — Connected Agents: MCP 2025-11-25, ClarifyPrompt watch & offline voice.** AI Butler is an ambitious project — **145 packages, 2,365 passing tests, 59 internal security review passes.** The core (memory, webchat, scheduler, agent loop, MCP integration) is production-ready; several advanced features are in beta and labeled clearly below. We built this in the open and we'd love your help finishing it. [See what's ready →](#whats-in-this-release) · [Releases →](https://github.com/LumabyteCo/aibutler/releases)
+> **🚀 v0.8.0 — Connected Agents: MCP 2025-11-25, ClarifyPrompt watch & offline voice.** AI Butler is an ambitious project — **145 packages, 2,373 passing tests, 59 internal security review passes.** The core (memory, webchat, scheduler, agent loop, MCP integration) is production-ready; several advanced features are in beta and labeled clearly below. We built this in the open and we'd love your help finishing it. [See what's ready →](#whats-in-this-release) · [Releases →](https://github.com/LumabyteCo/aibutler/releases)
 
 > **✨ New in v0.8.0:**
 > - **MCP 2025-11-25 client** — task-augmented `tools/call` with task polling/results/cancellation, prompts (`mcp.prompts.list` / `mcp.prompts.get`), the optional HTTP GET SSE notification stream, Streamable HTTP, resources, pagination, and live tool refresh; validated against **ClarifyPrompt 1.18** (24 tools, 70 resources). See [MCP compatibility](docs/mcp/COMPATIBILITY.md).
 > - **ClarifyPrompt upstream watch** — `aibutler mcp watch` and the daily `mcp.upstream_watch` builtin record a baseline, diff tool/resource surfaces after upstream changes, and notify webchat (durably if no tab is open).
 > - **Offline voice channel (beta)** — wake word → local STT → normal agent/hybrid router → system TTS, with audio kept on-device (`active_channels: [voice]`).
 > - **Durable webchat notifications + scheduler reliability** — scheduled outcomes survive browser closure; stale missed runs are skipped instead of replaying months later; unattended routines notify-with-skip on PIN-gated steps.
-> - **Security hardening** — local HTTP API bearer auth + origin checks, plugin calls routed through the capability dispatcher, shell/JXA/PowerShell/HA URL/A2A transport policies, strict bounded JSON decoding, HA entity-authorization invariants.
+> - **Security hardening** — default-on local session auth (handoff cookie) + local HTTP API bearer auth/origin checks, plugin calls routed through the capability dispatcher, shell/JXA/PowerShell/HA URL/A2A transport policies, strict bounded JSON decoding, HA entity-authorization invariants.
 >
 > **Previously in v0.7.0:** routines + the hybrid local/cloud router — say *"Goodnight"* and the house responds (lights → locks → thermostat, with PIN gates intact per step) via a tiny local model that keeps working offline. [How it works →](docs/smart-home/OVERVIEW.md)
 
@@ -56,7 +56,7 @@ Your AI should work wherever you are — your phone, your terminal, your smart h
 | 🛡️ **Security-first** | Capability-gated tools with a full audit trail, RBAC, FIDO2/WebAuthn, OIDC SSO, WASM plugin sandbox, SSRF protection, shell allowlisting. Verified by repeated internal security review passes (an external audit is planned for v1.0). |
 | 🖥️ **Clean built-in web UI** | 7-panel sidebar dashboard — chat, home, memories browser, connected apps, missions, spending, settings. No framework, no build step, embedded in the binary. |
 | 💾 **Self-hosted & private** | Single Go binary. Your data stays on your machine. Runs from Raspberry Pi to cloud. Zero telemetry unless you explicitly opt in. |
-| 🌍 **Open source** | Apache 2.0 licensed (patent grant included). 2,365 tests. 145 packages. Zero CVEs (`govulncheck` verified). |
+| 🌍 **Open source** | Apache 2.0 licensed (patent grant included). 2,373 tests. 145 packages. Zero CVEs (`govulncheck` verified). |
 
 ---
 
@@ -200,13 +200,16 @@ aibutler setup
 ### Run
 
 ```bash
-# Start all configured channels + scheduler
+# One-command start: provision local models (if needed), start WebChat, open the browser
+aibutler up
+
+# Or start all configured channels + scheduler yourself; prints a handoff link
 aibutler run
 
 # Or use the interactive terminal REPL
 aibutler repl
 
-# Web interface at http://localhost:3377
+# Loopback WebChat requires the handoff link printed in the terminal (or run `aibutler status`)
 ```
 
 ### Connect your smart home (optional — beta)
@@ -289,7 +292,7 @@ aibutler vault set whatsapp_phone_number_id YOUR_PHONE_ID
 
 | Metric | Value |
 |--------|-------|
-| Tests (passing, race-free) | **2,365** |
+| Tests (passing, race-free) | **2,373** |
 | Go packages | **145** |
 | SQLite tables | **79** |
 | Database migrations | **24** |
@@ -313,7 +316,7 @@ AI Butler is built with a security-first architecture:
 - **WASM plugin sandbox** (Extism) — plugins can't access filesystem or network without declared grants
 - **Shell command allowlisting** — first-command allowlist plus argument guards (`find -exec`/`-delete`, redirections and shell metacharacters are rejected; `env` is excluded) on an in-process POSIX interpreter. **Not an OS sandbox**: `unshare`/`sandbox-exec` wrappers exist in the tree but are **not** wired into `shell.exec`, so treat shell grants as user-level access and prefer the read-only defaults. JXA is disabled unless `configurations.security.applescript.allow_jxa` is true
 - **Webhook signature verification** — the custom webhook channel verifies HMAC-SHA256 (or a bearer token); provider verifiers are implemented for Telegram secret tokens, Slack HMAC-SHA256, and Discord Ed25519
-- **Local HTTP API authentication** — MCP v2 (`/mcp/v2`), the editor endpoint (`/api/vscode/`) and, once a configuration exists, the setup wizard (`/api/setup/`) require `Authorization: Bearer <token>` plus `Content-Type: application/json`, and reject cross-origin browser requests. Loopback WebSockets enforce an origin allowlist instead of accepting any origin. The token is generated on first run and stored in the vault: `aibutler vault get butler_http_token`
+- **Local auth on by default** — every loopback WebChat launch prints a per-run handoff link (`/auth/handoff?code=…`) that sets an `HttpOnly; SameSite=Strict` session cookie. Browser routes, `/ws`, `/upload`, and `/api/dashboard/` reject unauthenticated requests, and `Host` headers are validated against loopback names. `/mcp/v2`, `/api/vscode/`, and the onboarding wizard (`/api/setup/`) accept either the session cookie or `Authorization: Bearer <token>` (`butler_http_token`, generated on first run and stored in the vault: `aibutler vault get butler_http_token`), require `Content-Type: application/json` on POST, and reject cross-origin browser requests. Setup mutations close (`410 Gone`) after onboarding completes. Loopback WebSockets enforce an origin allowlist instead of accepting any origin.
 - **Bounded strict JSON decoding** — local JSON APIs (MCP v2, A2A, dashboard, editor endpoints) cap requests at 1 MiB and reject trailing data; upstream model responses are capped at 16 MiB
 - **Transport policies** — Home Assistant and A2A peer URLs validate scheme and host; plain HTTP to public hosts is refused when bearer tokens would be sent
 - **Rate limiting** on authentication attempts and the A2A server (100 req/min per IP), plus per-capability sliding-window limits

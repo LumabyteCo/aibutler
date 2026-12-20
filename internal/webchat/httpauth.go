@@ -33,30 +33,79 @@ const LocalAPITokenKey = "butler_http_token"
 func RequireLocalAuth(token string, allowedOrigins []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if token == "" {
-			http.Error(w,
-				"local API token is not configured — refusing to serve an unauthenticated endpoint. "+
-					"Set one with: aibutler vault set "+LocalAPITokenKey+" <random-hex>",
-				http.StatusServiceUnavailable)
+			writeMissingLocalToken(w)
 			return
 		}
-		if r.Method == http.MethodPost && !isJSONContentType(r.Header.Get("Content-Type")) {
-			http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+		if !checkLocalRequestShape(w, r, allowedOrigins) {
 			return
 		}
-		if !originAllowed(r, allowedOrigins) {
-			http.Error(w, "origin not allowed", http.StatusForbidden)
-			return
-		}
-		const prefix = "Bearer "
-		auth := r.Header.Get("Authorization")
-		if !strings.HasPrefix(auth, prefix) ||
-			subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(auth, prefix)), []byte(token)) != 1 {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="aibutler-local"`)
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		if !checkBearerToken(w, r, token) {
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// RequireLocalAuthOrSession guards handlers that are reachable both from
+// the authenticated local browser session (onboarding setup wizard) and
+// from non-browser local API clients (Phase 3 setup-before-config, CLI).
+// It enforces the same JSON-content-type and same-origin checks as
+// RequireLocalAuth, then accepts either:
+//
+//   - a request already authenticated by requireLocalSession (cookie), or
+//   - Authorization: Bearer <token> matching the vault-backed local API token.
+//
+// A missing/empty bearer token still fails closed with 503 when no browser
+// session is present; it does not serve the endpoint unauthenticated.
+func RequireLocalAuthOrSession(token string, allowedOrigins []string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !checkLocalRequestShape(w, r, allowedOrigins) {
+			return
+		}
+		if HasLocalSession(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if token == "" {
+			writeMissingLocalToken(w)
+			return
+		}
+		if !checkBearerToken(w, r, token) {
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeMissingLocalToken(w http.ResponseWriter) {
+	http.Error(w,
+		"local API token is not configured — refusing to serve an unauthenticated endpoint. "+
+			"Set one with: aibutler vault set "+LocalAPITokenKey+" <random-hex>",
+		http.StatusServiceUnavailable)
+}
+
+func checkLocalRequestShape(w http.ResponseWriter, r *http.Request, allowedOrigins []string) bool {
+	if r.Method == http.MethodPost && !isJSONContentType(r.Header.Get("Content-Type")) {
+		http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+		return false
+	}
+	if !originAllowed(r, allowedOrigins) {
+		http.Error(w, "origin not allowed", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+func checkBearerToken(w http.ResponseWriter, r *http.Request, token string) bool {
+	const prefix = "Bearer "
+	auth := r.Header.Get("Authorization")
+	if !strings.HasPrefix(auth, prefix) ||
+		subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(auth, prefix)), []byte(token)) != 1 {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="aibutler-local"`)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return false
+	}
+	return true
 }
 
 // isJSONContentType reports whether the media type (ignoring parameters such

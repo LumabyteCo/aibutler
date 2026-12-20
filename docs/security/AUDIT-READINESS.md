@@ -45,7 +45,7 @@ redaction) and [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) for dependencies.
 |---|---|
 | Per-tool capability grants, deny-by-default; plugin calls routed through dispatcher | `internal/capability/`, `internal/plugin/` |
 | Tier-3 safety PIN (bcrypt, vault) + confirmation | `internal/iot/pin.go` |
-| Local HTTP API bearer auth, JSON content-type, origin checks | `internal/webchat/httpauth.go`, `internal/cli/` |
+| Default-on local session handoff (HttpOnly cookie), Host guard, local HTTP API bearer auth, JSON content-type, origin checks, onboarding auth/close-out | `internal/webchat/webchat.go`, `internal/webchat/httpauth.go`, `internal/webchat/setup/`, `internal/cli/` |
 | Bounded strict JSON decoding (1 MiB request / 16 MiB response caps) | `internal/jsonio/` |
 | Shell allowlist + parser (no `;`, `&&`, `|`, substitution; argument guards; JXA default-deny) | `internal/shell/` |
 | SSRF guard / offline mode | `internal/security/`, `internal/offline/` |
@@ -64,7 +64,7 @@ redaction) and [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) for dependencies.
 |---|---|
 | `govulncheck ./...` (Go 1.27.5) | **0 vulnerabilities** |
 | `go vet ./...` | clean |
-| `go test ./... -race` | green (2,365 tests, 145 packages) |
+| `go test ./... -race` | green (2,373 tests, 145 packages) |
 | gosec (v2, `./...`) | 215 findings: 30 high, 92 medium, 93 low (2026-12-19) |
 | gosec high-severity review | all 30 traced to validated paths or benign conversions — see triage below |
 | CI | build matrix (darwin/linux/windows), race tests, integration, Tier 3/4 live Linux, govulncheck, docs-count guard, website build |

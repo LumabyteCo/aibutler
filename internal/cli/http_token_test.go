@@ -3,8 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/LumabyteCo/aibutler/internal/vault"
@@ -82,44 +80,5 @@ func TestLocalHTTPTokenStoreFailureStillReturnsToken(t *testing.T) {
 	}
 	if len(token) != 64 {
 		t.Errorf("ephemeral token length = %d, want 64", len(token))
-	}
-}
-
-// TestRequireLocalAuthWhenTracksConfigCreation proves the setup gate is
-// dynamic: open before a configuration exists, token-required the moment the
-// wizard has written one — without a restart.
-func TestRequireLocalAuthWhenTracksConfigCreation(t *testing.T) {
-	const token = "tok"
-	configured := false
-	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	h := requireLocalAuthWhen(token, func() bool { return configured }, next)
-
-	// First-run setup: no config yet, no token required.
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/setup/model", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("first-run setup returned %d, want 200", rec.Code)
-	}
-
-	// The wizard has now written a config: the same endpoint must demand auth.
-	// (A JSON content type is set so the request reaches the token check —
-	// non-JSON POSTs are deliberately rejected earlier with 415.)
-	configured = true
-	noAuth := httptest.NewRequest(http.MethodPost, "/api/setup/model", nil)
-	noAuth.Header.Set("Content-Type", "application/json")
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, noAuth)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("post-config setup without a token returned %d, want 401", rec.Code)
-	}
-
-	// With the token it works again.
-	req := httptest.NewRequest(http.MethodPost, "/api/setup/model", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("post-config setup with a token returned %d, want 200", rec.Code)
 	}
 }

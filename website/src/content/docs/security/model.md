@@ -33,7 +33,7 @@ Multiple authentication methods, stackable:
 - **TOTP 2FA** (RFC 6238, 30-second codes)
 - **OIDC SSO** (OpenID Connect with PKCE)
 - **FIDO2/WebAuthn** (hardware security keys, P-256 ECDSA)
-- **Local HTTP API bearer token** (`butler_http_token`) for `/mcp/v2`, `/api/vscode/`, and `/api/setup/` once configured, with JSON content-type and origin checks
+- **Local auth (default-on)** — loopback launches require a per-run browser handoff cookie for WebChat/WebSocket/dashboard; `/mcp/v2`, `/api/vscode/`, and `/api/setup/` accept either that session cookie or the local HTTP API bearer token (`butler_http_token`), with JSON content-type and origin checks; onboarding mutations close after completion
 
 ### Network Security
 - SSRF protection — blocks requests to private/internal IP ranges (127.x, 10.x, 169.254.x, etc.)

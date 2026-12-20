@@ -70,12 +70,13 @@ type Adapter struct {
 	server  *http.Server
 	handler channel.MessageHandler
 
-	mu            sync.RWMutex
-	conns         map[string]*wsConn // accountID -> conn
-	extraHandlers map[string]http.Handler
-	history       HistoryStore      // optional; enables /api/history
-	notifications NotificationStore // optional; queued scheduled results
-	notifyMu      sync.Mutex        // serializes pending-notification delivery
+	mu              sync.RWMutex
+	conns           map[string]*wsConn // accountID -> conn
+	extraHandlers   map[string]http.Handler
+	ownAuthPrefixes map[string]bool   // paths whose handler performs its own auth (cookie or bearer)
+	history         HistoryStore      // optional; enables /api/history
+	notifications   NotificationStore // optional; queued scheduled results
+	notifyMu        sync.Mutex        // serializes pending-notification delivery
 
 	port         int    // actual bound port after Start
 	instanceID   string // copied from cfg for header middleware
@@ -100,6 +101,23 @@ func (a *Adapter) MountHandler(prefix string, h http.Handler) {
 		a.extraHandlers = make(map[string]http.Handler)
 	}
 	a.extraHandlers[prefix] = h
+}
+
+// MountOwnAuthHandler registers a handler that performs its own
+// authentication (either the local-session cookie OR a bearer token).
+// Requests to the prefix bypass the outer session-cookie gate so non-browser
+// clients (MCP v2, VS Code) can authenticate with a bearer token, while
+// browser requests still carry the session context injected by the outer
+// middleware. Must be called before Start().
+func (a *Adapter) MountOwnAuthHandler(prefix string, h http.Handler) {
+	if a.extraHandlers == nil {
+		a.extraHandlers = make(map[string]http.Handler)
+	}
+	if a.ownAuthPrefixes == nil {
+		a.ownAuthPrefixes = make(map[string]bool)
+	}
+	a.extraHandlers[prefix] = h
+	a.ownAuthPrefixes[prefix] = true
 }
 
 // Start begins serving HTTP and WebSocket connections.
@@ -213,9 +231,49 @@ func (a *Adapter) handleHandoff(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
+type localSessionCtxKey struct{}
+
+// HasLocalSession reports whether the request was authenticated by the
+// local-session handoff cookie. Only set by requireLocalSession after the
+// cookie value matched the per-run session token in constant time.
+func HasLocalSession(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	v, _ := r.Context().Value(localSessionCtxKey{}).(bool)
+	return v
+}
+
+func (a *Adapter) hasValidSession(r *http.Request) bool {
+	if a.sessionToken == "" {
+		return false
+	}
+	c, err := r.Cookie("aibutler_session")
+	if err != nil {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(c.Value), []byte(a.sessionToken)) == 1
+}
+
+func (a *Adapter) isOwnAuthPath(path string) bool {
+	for prefix := range a.ownAuthPrefixes {
+		if prefix == "/" || strings.HasSuffix(prefix, "/") {
+			if strings.HasPrefix(path, prefix) {
+				return true
+			}
+			continue
+		}
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // requireLocalSession protects every route except /healthz (open health
-// check, identity-verified by the caller) and /auth/handoff (exchanges the
-// per-run code for the cookie).
+// check, identity-verified by the caller), /auth/handoff (exchanges the
+// per-run code for the cookie), and handlers mounted with
+// MountOwnAuthHandler (which enforce session-cookie-or-bearer themselves).
 func (a *Adapter) requireLocalSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -223,13 +281,16 @@ func (a *Adapter) requireLocalSession(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if c, err := r.Cookie("aibutler_session"); err == nil &&
-			subtle.ConstantTimeCompare([]byte(c.Value), []byte(a.sessionToken)) == 1 {
+		if a.hasValidSession(r) {
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), localSessionCtxKey{}, true)))
+			return
+		}
+		if a.isOwnAuthPath(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, "unauthorized — open the handoff link printed by `aibutler up`", http.StatusUnauthorized)
+		http.Error(w, "unauthorized — open the handoff link printed by `aibutler up` or `aibutler status`", http.StatusUnauthorized)
 	})
 }
 
@@ -245,7 +306,7 @@ func withInstanceHeader(id string, next http.Handler) http.Handler {
 // against the local WebChat listener. Non-loopback binds keep their existing
 // behaviour because they are intentionally reachable under arbitrary hosts.
 func hostGuard(bind string, next http.Handler) http.Handler {
-	if !isLoopbackBind(bind) {
+	if !IsLoopbackBind(bind) {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -374,7 +435,7 @@ func (a *Adapter) handleIndex(w http.ResponseWriter, r *http.Request) {
 // Origin header, so tightening this only blocks genuinely cross-origin
 // browser pages; CLI and agent WebSocket clients are unaffected.
 func (a *Adapter) wsAcceptOptions() *websocket.AcceptOptions {
-	if !isLoopbackBind(a.cfg.BindAddress) {
+	if !IsLoopbackBind(a.cfg.BindAddress) {
 		// Non-loopback: keep nhooyr's default same-host check. The CORS
 		// middleware in internet.go handles public deployments.
 		return &websocket.AcceptOptions{}
@@ -384,9 +445,11 @@ func (a *Adapter) wsAcceptOptions() *websocket.AcceptOptions {
 	return &websocket.AcceptOptions{OriginPatterns: patterns}
 }
 
-// isLoopbackBind reports whether the configured bind address is loopback-only.
-func isLoopbackBind(bind string) bool {
-	return bind == "localhost" || bind == "127.0.0.1" || bind == "::1"
+// IsLoopbackBind reports whether the configured bind address is loopback-only.
+func IsLoopbackBind(bind string) bool {
+	b := strings.ToLower(strings.TrimSpace(bind))
+	b = strings.TrimSuffix(strings.TrimPrefix(b, "["), "]")
+	return b == "localhost" || b == "127.0.0.1" || b == "::1"
 }
 
 func (a *Adapter) handleWebSocket(w http.ResponseWriter, r *http.Request) {

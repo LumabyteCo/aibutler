@@ -1,9 +1,8 @@
 # `aibutler up` — One-command bootstrap design
 
-Status: PR 1 foundation + PR 2 local model provisioning implemented.
-Later PRs add the signed `get.aibutler.dev` installer, default-on auth
-enforcement + browser onboarding, service auto-start, and the optional Docker
-bundle.
+Status: foundation, local model provisioning, default-on local auth, and
+browser onboarding implemented. Later PRs add the signed `get.aibutler.dev`
+installer, service auto-start/update, and the optional Docker bundle.
 
 ## Goal
 
@@ -46,7 +45,7 @@ Environment overrides (read by `aibutler run`/`Bootstrap`, set by `up`):
 | `AIBUTLER_AUTO_PORT=1` | Bind-first auto-port mode for the WebChat listener. |
 | `AIBUTLER_WEB_PORT=<n>` | Explicit WebChat port override for this run (does not edit config). |
 | `AIBUTLER_INSTANCE_ID=<hex>` | Per-process instance identity returned in the `X-Aibutler-Instance` response header. |
-| `AIBUTLER_HANDOFF_TOKEN=<hex>` | Per-run browser handoff secret for the local WebChat session cookie. |
+| `AIBUTLER_HANDOFF_TOKEN=<hex>` | Per-run browser handoff secret for the local WebChat session cookie. `up` supplies it; `run`/`start` generate one automatically when unset. |
 | `AIBUTLER_NO_OLLAMA_DOWNLOAD=1` | Disable automatic Ollama release download on a clean machine (fail with the manual-install hint instead). |
 | `AIBUTLER_OLLAMA_URL=<url>` | Ollama endpoint used by the instance (recorded in state for `doctor`/reuse). |
 | `AIBUTLER_OLLAMA_PID=<pid>` / `AIBUTLER_OLLAMA_MANAGED=1` | Managed Ollama child started by `up`; `stop` terminates only managed instances. |
@@ -106,34 +105,69 @@ mistaken for this instance.
   instance ID). Healthy → reuse/open; unhealthy/stale → clean stale state
   and start fresh.
 
-## Local auth handoff
+## Local auth handoff (default-on)
 
 Binding to `127.0.0.1` is not a user boundary on shared machines, and a
 hostile web page can reach loopback services unless the browser origin is
-controlled. PR 1 lays the handoff foundation; the default-on enforcement
-for every launch is completed alongside the onboarding work.
+controlled. Local-session auth is therefore on by default for every
+loopback launch (`aibutler up`, `run`, and `start`).
 
-- On launch the server receives a per-run `handoff_token` (256-bit random,
-  never logged; stored only in the `0600` state file) and derives a session
-  cookie value.
+- On launch the server has a per-run `handoff_token` (256-bit random,
+  never logged; stored only in the `0600` state file). `up` generates it and
+  passes it via env; plain `run`/`start` generate one in `Bootstrap` when
+  `AIBUTLER_HANDOFF_TOKEN` is unset and write it to `instance.json` so
+  `aibutler status` shows the same handoff link. Non-loopback binds keep
+  their existing auth middleware and do not receive a handoff token.
 - The browser opens `http://127.0.0.1:<port>/auth/handoff?code=<token>`.
   The handler checks the code in constant time, sets
   `aibutler_session=<session>; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400`
   and redirects `303` to `/` with `Referrer-Policy: no-referrer` so the code
   is not leaked to external links.
-- Every WebChat route (index, static, `/ws`, `/upload`, `/api/history`, and
-  mounted `/api/dashboard/`, `/api/setup/`, `/api/vscode/`, `/mcp/v2`) is
-  wrapped by the local-session middleware when a handoff token is
-  configured. `/healthz` remains open (only reports health) and carries the
-  instance header; `/auth/handoff` is the only unauthenticated entry point.
+- Browser routes (index, static, `/ws`, `/upload`, `/api/history`, and
+  `/api/dashboard/`) require the local-session cookie. `/healthz` remains
+  open (only reports health) and carries the instance header;
+  `/auth/handoff` is the only unauthenticated entry point.
+- Local API routes mounted with their own auth — `/api/setup/`,
+  `/api/vscode/`, and `/mcp/v2` — bypass the cookie gate and accept
+  **either** the local-session cookie (browser onboarding) **or**
+  `Authorization: Bearer <butler_http_token>` (CLI/MCP/VS Code). Both
+  paths enforce same-origin and `Content-Type: application/json` on POST;
+  an empty bearer token still fails closed with 503 when no session cookie
+  is present.
 - `Host` headers are validated against the bound address/localhost names
   (`localhost`, `127.0.0.1`, `::1`, or the configured bind address) to
-  reject DNS-rebinding requests. Origin checks remain as implemented in
-  `webchat.RequireLocalAuth` / WebSocket origin allowlist.
+  reject DNS-rebinding requests. The Host guard wraps API routes too.
+  Origin checks remain as implemented in `webchat.RequireLocalAuth` /
+  WebSocket origin allowlist.
 - Security invariants: no tokens in logs or query strings after the
   redirect; state/data `0700`; state/job files `0600`; loopback bind only by
   default; browser launch uses `exec` with a fixed command per OS (no shell
   interpolation, no `$BROWSER`).
+
+## Browser onboarding
+
+The WebChat UI opens a first-run onboarding overlay when
+`settings.onboarding_completed` is false (the default for new configs,
+including the minimal config written by `up`). It uses the authenticated
+local session and the `/api/setup/` API:
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/setup/status` | Completion flag, steps, live model status, and the effective conservative defaults. Model status probes Ollama `GET /api/tags` for local models and checks the vault for cloud keys without exposing secrets. |
+| `POST /api/setup/model` | Optional cloud provider key (`anthropic` or `openai`) stored in the vault (`<provider>_api_key`) with the matching model, or `local` model selection, or `skip`. Triggers a live model-adapter reload so chat works without restarting. Never echoes the key. |
+| `POST /api/setup/channels` | Optional channel list update (WebChat only by default). |
+| `POST /api/setup/complete` | Fills empty settings with conservative defaults (WebChat only, `l1` autonomy, `allowlist` shell mode, preserves user values), persists `settings.onboarding_completed: true` atomically (`0600`), and closes all mutating setup endpoints (`410 Gone`, including after restart). |
+
+The overlay shows model status/progress (with a check-again action and
+periodic refresh), an optional cloud-key form with safe defaults summary,
+and a single “Start using AI Butler” button. Local-only runs never show a
+cost pill and continue to describe local usage as free.
+
+Onboarding is **one-time per config**: the completion flag is persisted, so
+subsequent launches go straight to WebChat. Mutations are refused once
+complete, and the setup API is never reachable without either the local
+session cookie or the local bearer token. The model probe requires no
+outbound calls other than the configured local Ollama endpoint.
 
 ## Ollama lifecycle and model provisioning
 
@@ -191,8 +225,8 @@ Implemented for fresh data dirs (no `config.yaml`):
   auto`, `active_channels: [webchat]`, web bind `localhost:3377`. Existing
   configs are never overwritten or modified by `up`.
 - **Not yet:** additional hardware tiers, model download disk/RAM
-  preflight, API-key/provider fallback wizard, and model update management
-  beyond digest pins.
+  preflight, and model update management beyond digest pins. Cloud-provider
+  selection is available in browser onboarding after `up` launches.
 
 ## `status`, `stop`, `doctor`
 
@@ -210,6 +244,7 @@ Implemented for fresh data dirs (no `config.yaml`):
    public `curl … | sh` one-liner.
 2. Local auth on by default for WebChat/dashboard/setup with the handoff
    flow above; setup token bound to first-run and closed after config.
+   *(implemented)*
 3. Bind-first port allocation + instance-ID health checks (PR 1).
 4. Digest-pinned model pulls, loopback-only user-level Ollama lifecycle.
 5. Fresh-VM tests for tampered archives, unauth `/ws`/dashboard rejection,

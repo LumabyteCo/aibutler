@@ -6,27 +6,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
-	"net/http"
 
 	"github.com/LumabyteCo/aibutler/internal/vault"
 	"github.com/LumabyteCo/aibutler/internal/webchat"
 )
-
-// requireLocalAuthWhen applies webchat.RequireLocalAuth only once needsAuth
-// reports true. It is evaluated per request, which is what the setup wizard
-// needs: first-run setup must stay reachable before any configuration
-// exists, but the moment the wizard writes a config file the same endpoints
-// start requiring the token — no restart, and no permanent unauthenticated
-// configuration-mutation window.
-func requireLocalAuthWhen(token string, needsAuth func() bool, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if needsAuth != nil && !needsAuth() {
-			next.ServeHTTP(w, r)
-			return
-		}
-		webchat.RequireLocalAuth(token, nil, next).ServeHTTP(w, r)
-	})
-}
 
 // localHTTPToken returns the bearer token for Butler's local HTTP API (MCP
 // v2, VS Code, and the setup wizard once Butler is configured), generating

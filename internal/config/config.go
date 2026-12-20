@@ -32,6 +32,10 @@ type Settings struct {
 	Cost             CostSettings `yaml:"cost"`
 	OfflineMode      bool         `yaml:"offline_mode"`
 	TelemetryEnabled bool         `yaml:"telemetry_enabled"`
+	// OnboardingComplete records that the browser onboarding wizard was
+	// finished for this config. It is persisted so subsequent launches go
+	// straight to WebChat and the wizard's mutating endpoints stay closed.
+	OnboardingComplete bool `yaml:"onboarding_completed"`
 }
 
 // ModelConfig holds model provider configuration.

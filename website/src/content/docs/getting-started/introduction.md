@@ -65,7 +65,7 @@ cd aibutler && CGO_ENABLED=0 go build -o aibutler .
 ./aibutler vault set anthropic_api_key sk-ant-... && ./aibutler run
 ```
 
-Open [http://localhost:3377](http://localhost:3377) — you're chatting with your own personal AI in under a minute.
+Open the **handoff link** printed by `aibutler run` (it looks like `http://127.0.0.1:3377/auth/handoff?code=…`) — it sets a local session cookie so you're chatting with your own personal AI in under a minute. Opening `http://localhost:3377` directly returns `401` by default.
 
 Using [Ollama](https://ollama.com) for fully-local? Skip the `vault set` line — AI Butler auto-detects Ollama on startup.
 

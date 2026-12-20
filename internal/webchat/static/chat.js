@@ -793,6 +793,161 @@
     langSelect.addEventListener("change",()=>applyI18n(langSelect.value));
   }
 
+  // ============ Onboarding (first launch) ============
+  let onboardingPoll=null;
+  function onboardingParts(){
+    return {
+      root:document.getElementById("onboarding"),
+      dot:document.getElementById("onboarding-model-dot"),
+      modelTitle:document.getElementById("onboarding-model-title"),
+      modelDetail:document.getElementById("onboarding-model-detail"),
+      refresh:document.getElementById("onboarding-refresh"),
+      provider:document.getElementById("onboarding-provider"),
+      apiKey:document.getElementById("onboarding-api-key"),
+      saveKey:document.getElementById("onboarding-save-key"),
+      keyMsg:document.getElementById("onboarding-key-msg"),
+      defaults:document.getElementById("onboarding-defaults"),
+      error:document.getElementById("onboarding-error"),
+      ready:document.getElementById("onboarding-ready")
+    };
+  }
+  function renderOnboardingModel(m){
+    const p=onboardingParts();
+    if(!p.modelTitle||!p.modelDetail)return;
+    m=m||{};
+    if(p.dot){
+      p.dot.classList.remove("onboarding-dot-ready","onboarding-dot-wait");
+      p.dot.classList.add(m.ready?"onboarding-dot-ready":"onboarding-dot-wait");
+    }
+    p.modelTitle.textContent=m.ready?"Model ready":"Model not ready yet";
+    let detail=m.detail||"";
+    if(m.ready&&m.embedding_model&&!detail.includes(m.embedding_model)){
+      detail+=" Embeddings: "+m.embedding_model+".";
+    }
+    p.modelDetail.textContent=detail||"Checking your model…";
+  }
+  function renderOnboardingDefaults(d){
+    const p=onboardingParts();
+    if(!p.defaults)return;
+    d=d||{};
+    const items=[];
+    const channels=Array.isArray(d.active_channels)?d.active_channels:[];
+    if(channels.length===1&&channels[0]==="webchat")items.push("WebChat only — no extra channels enabled");
+    else if(channels.length>0)items.push("Active channels: "+channels.join(", "));
+    if(d.shell_mode){
+      const count=d.shell_allowlist_count?(" ("+d.shell_allowlist_count+" allowed commands)"):"";
+      items.push("Shell commands: "+d.shell_mode+count);
+    }
+    if(d.autonomy_level)items.push("Autonomy: "+String(d.autonomy_level).toUpperCase()+" — one turn at a time, every tool capability-gated");
+    if(typeof d.safety_control_enabled==="boolean"){
+      items.push(d.safety_control_enabled
+        ?"Smart-home safety controls enabled — PIN still required"
+        :"Smart-home safety controls (locks, alarms, garages) stay off");
+    }
+    if(items.length===0)return;
+    p.defaults.innerHTML="";
+    items.forEach(text=>{
+      const li=document.createElement("li");
+      li.textContent=text;
+      p.defaults.appendChild(li);
+    });
+  }
+  function showOnboarding(){
+    const p=onboardingParts();
+    if(!p.root)return;
+    p.root.hidden=false;
+    if(!onboardingPoll)onboardingPoll=setInterval(refreshOnboardingStatus,3000);
+  }
+  function hideOnboarding(){
+    const p=onboardingParts();
+    if(p.root)p.root.hidden=true;
+    if(onboardingPoll){clearInterval(onboardingPoll);onboardingPoll=null}
+  }
+  function refreshOnboardingStatus(){
+    return fetch("/api/setup/status").then(r=>r.ok?r.json():null).then(data=>{
+      if(!data)return;
+      if(data.completed){hideOnboarding();return}
+      showOnboarding();
+      renderOnboardingModel(data.model);
+      renderOnboardingDefaults(data.defaults);
+    }).catch(()=>{});
+  }
+  function saveOnboardingKey(){
+    const p=onboardingParts();
+    if(!p.provider||!p.apiKey)return Promise.resolve(false);
+    const provider=p.provider.value;
+    const apiKey=p.apiKey.value.trim();
+    if(!provider){
+      if(p.keyMsg)p.keyMsg.textContent="Choose a cloud provider first — or click Start using AI Butler to keep your current model.";
+      return Promise.resolve(false);
+    }
+    if(!apiKey){
+      if(p.keyMsg)p.keyMsg.textContent="Paste an API key first (or skip this step).";
+      return Promise.resolve(false);
+    }
+    if(p.saveKey)p.saveKey.disabled=true;
+    if(p.keyMsg)p.keyMsg.textContent="Saving key…";
+    return fetch("/api/setup/model",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({provider:provider,api_key:apiKey})
+    }).then(async r=>{
+      const data=await r.json().catch(()=>({}));
+      if(p.saveKey)p.saveKey.disabled=false;
+      if(!r.ok){
+        if(p.keyMsg)p.keyMsg.textContent=data.error||"Could not save key.";
+        return false;
+      }
+      p.apiKey.value="";
+      p.provider.value="";
+      if(p.keyMsg)p.keyMsg.textContent="Saved. Using "+(data.model||provider)+".";
+      refreshOnboardingStatus();
+      return true;
+    }).catch(()=>{
+      if(p.saveKey)p.saveKey.disabled=false;
+      if(p.keyMsg)p.keyMsg.textContent="Could not reach AI Butler.";
+      return false;
+    });
+  }
+  function completeOnboarding(){
+    const p=onboardingParts();
+    if(!p.ready)return;
+    if(p.error)p.error.hidden=true;
+    if(p.provider&&p.provider.value&&p.apiKey&&!p.apiKey.value.trim()){
+      if(p.keyMsg)p.keyMsg.textContent="Paste an API key, or set the provider to Skip to keep your current model.";
+      return;
+    }
+    p.ready.disabled=true;
+    const saveFirst=(p.provider&&p.provider.value)?saveOnboardingKey():Promise.resolve(true);
+    saveFirst.then(ok=>{
+      if(!ok){p.ready.disabled=false;return}
+      return fetch("/api/setup/complete",{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:"{}"
+      }).then(async r=>{
+        if(!r.ok){
+          const data=await r.json().catch(()=>({}));
+          throw new Error(data.error||("HTTP "+r.status));
+        }
+        p.ready.disabled=false;
+        hideOnboarding();
+        refreshBudget();
+      });
+    }).catch(err=>{
+      p.ready.disabled=false;
+      if(p.error){p.error.hidden=false;p.error.textContent="Couldn't finish setup: "+err.message;}
+    });
+  }
+  function initOnboarding(){
+    const p=onboardingParts();
+    if(!p.root)return;
+    if(p.refresh)p.refresh.addEventListener("click",refreshOnboardingStatus);
+    if(p.saveKey)p.saveKey.addEventListener("click",saveOnboardingKey);
+    if(p.ready)p.ready.addEventListener("click",completeOnboarding);
+    refreshOnboardingStatus();
+  }
+
   // ============ Init ============
   applyTheme(localStorage.getItem("theme")||"auto");
   const savedLang=localStorage.getItem("lang")||document.documentElement.lang||"en";
@@ -802,6 +957,7 @@
   showWelcome();
   connect();
   refreshBudget();
+  initOnboarding();
   setInterval(refreshBudget,30000);
 
   // PWA: register the service worker so users can install Butler on their
