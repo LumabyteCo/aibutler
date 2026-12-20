@@ -358,14 +358,14 @@ func TestVercelConfigServesGetInstaller(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cfg struct {
-		Rewrites []struct {
+		Redirects []struct {
 			Source      string `json:"source"`
 			Destination string `json:"destination"`
 			Has         []struct {
 				Type  string `json:"type"`
 				Value string `json:"value"`
 			} `json:"has"`
-		} `json:"rewrites"`
+		} `json:"redirects"`
 		Headers []struct {
 			Source  string `json:"source"`
 			Headers []struct {
@@ -378,18 +378,18 @@ func TestVercelConfigServesGetInstaller(t *testing.T) {
 		t.Fatalf("parse vercel.json: %v", err)
 	}
 	foundRoot := false
-	for _, rw := range cfg.Rewrites {
-		if rw.Source != "/" || rw.Destination != "/install.sh" {
+	for _, rd := range cfg.Redirects {
+		if rd.Source != "/" || rd.Destination != "/install.sh" {
 			continue
 		}
-		for _, h := range rw.Has {
+		for _, h := range rd.Has {
 			if h.Type == "host" && h.Value == "get.aibutler.dev" {
 				foundRoot = true
 			}
 		}
 	}
 	if !foundRoot {
-		t.Error("vercel.json missing get.aibutler.dev root -> /install.sh rewrite")
+		t.Error("vercel.json missing get.aibutler.dev root -> /install.sh redirect")
 	}
 	for _, want := range []string{"/install.sh", "/install.ps1"} {
 		if _, err := os.Stat(filepath.Join("..", "website", "public", want)); err != nil {

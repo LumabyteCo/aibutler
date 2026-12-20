@@ -108,8 +108,9 @@ mistaken for this instance.
 ## Signed release installer (`get.aibutler.dev`)
 
 The public one-line installers live in `website/public/install.sh` and
-`website/public/install.ps1`; `website/vercel.json` rewrites `/` on host
-`get.aibutler.dev` to `install.sh` (and `/install` likewise). One-time
+`website/public/install.ps1`; `website/vercel.json` redirects `/` on host
+`get.aibutler.dev` to `/install.sh` (Vercel processes redirects before the
+homepage filesystem route). One-time
 infrastructure: `get.aibutler.dev` must be added to the `aibutler-website`
 Vercel project and its DNS CNAME pointed at Vercel.
 

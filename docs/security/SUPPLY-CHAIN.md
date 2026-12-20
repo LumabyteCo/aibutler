@@ -108,7 +108,7 @@ go mod tidy -diff
   review before publishing.
 - **One-line installer.** `https://get.aibutler.dev` serves
   `website/public/install.sh` (and `/install.ps1` for Windows) through a Vercel
-  host rewrite. The installers verify the cosign signature on
+  host-specific root redirect to `/install.sh`. The installers verify the cosign signature on
   `checksums.txt`, then verify the downloaded archive's SHA-256 against the
   signed checksums, extract the native binary into a user-local directory
   (no sudo/admin), and run `aibutler up`. If `cosign` is not on `PATH`, the

@@ -64,7 +64,7 @@
       ]
     }
   ],
-  "rewrites": [
+  "redirects": [
     {
       "source": "/",
       "has": [
@@ -73,20 +73,9 @@
           "value": "get.aibutler.dev"
         }
       ],
-      "destination": "/install.sh"
+      "destination": "/install.sh",
+      "permanent": false
     },
-    {
-      "source": "/install",
-      "has": [
-        {
-          "type": "host",
-          "value": "get.aibutler.dev"
-        }
-      ],
-      "destination": "/install.sh"
-    }
-  ],
-  "redirects": [
     {
       "source": "/config/three-enriches",
       "destination": "/config/three-tiers/",
