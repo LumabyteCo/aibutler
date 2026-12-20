@@ -30,6 +30,27 @@ $ aibutler version
 aibutler v0.1.0
 ```
 
+### `up`, `status`, `stop`, `doctor`, `service`, `update`
+
+These commands cover the local one-command lifecycle. Loopback WebChat requires
+the per-run handoff link printed by `up`/`run`/`status` (or set by
+`/auth/handoff`), and the browser opens the first-run onboarding screen.
+
+```bash
+aibutler up                 # provision local Ollama/model if needed, start instance, open browser
+aibutler status             # version, PID, port, handoff link, log path
+aibutler stop               # stop the recorded instance
+aibutler doctor             # redacted diagnostics (config, port, Ollama, instance)
+
+aibutler service install    # user-level login auto-start (systemd --user / LaunchAgent / schtasks)
+aibutler service status     # installed / enabled / active
+aibutler service restart    # restart the installed service
+aibutler service uninstall  # disable + remove the definition
+
+aibutler update --check     # compare current vs latest signed release
+aibutler update             # verify cosign signature + SHA-256, replace binary, rollback on failure
+```
+
 ### `setup` and `config show`
 
 `setup` shows the current configuration along with the path to your

@@ -27,7 +27,7 @@
 
 ---
 
-> **🚀 v0.8.0 — Connected Agents: MCP 2025-11-25, ClarifyPrompt watch & offline voice.** AI Butler is an ambitious project — **145 packages, 2,381 passing tests, 59 internal security review passes.** The core (memory, webchat, scheduler, agent loop, MCP integration) is production-ready; several advanced features are in beta and labeled clearly below. We built this in the open and we'd love your help finishing it. [See what's ready →](#whats-in-this-release) · [Releases →](https://github.com/LumabyteCo/aibutler/releases)
+> **🚀 v0.8.0 — Connected Agents: MCP 2025-11-25, ClarifyPrompt watch & offline voice.** AI Butler is an ambitious project — **147 packages, 2,396 passing tests, 59 internal security review passes.** The core (memory, webchat, scheduler, agent loop, MCP integration) is production-ready; several advanced features are in beta and labeled clearly below. We built this in the open and we'd love your help finishing it. [See what's ready →](#whats-in-this-release) · [Releases →](https://github.com/LumabyteCo/aibutler/releases)
 
 > **✨ New in v0.8.0:**
 > - **MCP 2025-11-25 client** — task-augmented `tools/call` with task polling/results/cancellation, prompts (`mcp.prompts.list` / `mcp.prompts.get`), the optional HTTP GET SSE notification stream, Streamable HTTP, resources, pagination, and live tool refresh; validated against **ClarifyPrompt 1.18** (24 tools, 70 resources). See [MCP compatibility](docs/mcp/COMPATIBILITY.md).
@@ -56,7 +56,7 @@ Your AI should work wherever you are — your phone, your terminal, your smart h
 | 🛡️ **Security-first** | Capability-gated tools with a full audit trail, RBAC, FIDO2/WebAuthn, OIDC SSO, WASM plugin sandbox, SSRF protection, shell allowlisting. Verified by repeated internal security review passes (an external audit is planned for v1.0). |
 | 🖥️ **Clean built-in web UI** | 7-panel sidebar dashboard — chat, home, memories browser, connected apps, missions, spending, settings. No framework, no build step, embedded in the binary. |
 | 💾 **Self-hosted & private** | Single Go binary. Your data stays on your machine. Runs from Raspberry Pi to cloud. Zero telemetry unless you explicitly opt in. |
-| 🌍 **Open source** | Apache 2.0 licensed (patent grant included). 2,381 tests. 145 packages. Zero CVEs (`govulncheck` verified). |
+| 🌍 **Open source** | Apache 2.0 licensed (patent grant included). 2,396 tests. 147 packages. Zero CVEs (`govulncheck` verified). |
 
 ---
 
@@ -215,6 +215,12 @@ aibutler run
 # Or use the interactive terminal REPL
 aibutler repl
 
+# Optional: auto-start at login (systemd --user / LaunchAgent / Windows Task Scheduler; no sudo)
+aibutler service install
+
+# Verify and install the latest signed release with rollback on failure
+aibutler update
+
 # Loopback WebChat requires the handoff link printed in the terminal (or run `aibutler status`)
 ```
 
@@ -298,8 +304,8 @@ aibutler vault set whatsapp_phone_number_id YOUR_PHONE_ID
 
 | Metric | Value |
 |--------|-------|
-| Tests (passing, race-free) | **2,381** |
-| Go packages | **145** |
+| Tests (passing, race-free) | **2,396** |
+| Go packages | **147** |
 | SQLite tables | **79** |
 | Database migrations | **24** |
 | Internal security audit passes | **59** |
@@ -326,6 +332,7 @@ AI Butler is built with a security-first architecture:
 - **Bounded strict JSON decoding** — local JSON APIs (MCP v2, A2A, dashboard, editor endpoints) cap requests at 1 MiB and reject trailing data; upstream model responses are capped at 16 MiB
 - **Transport policies** — Home Assistant and A2A peer URLs validate scheme and host; plain HTTP to public hosts is refused when bearer tokens would be sent
 - **Rate limiting** on authentication attempts and the A2A server (100 req/min per IP), plus per-capability sliding-window limits
+- **Service auto-start & signed self-update** — `aibutler service install` configures a user-level login service (systemd --user, LaunchAgent, or Windows logon task; no sudo); `aibutler update` verifies the cosign signature and SHA-256, then replaces the binary atomically with rollback if the new binary fails verification
 - **Signed releases** — tag-driven release workflow signs `checksums.txt` with keyless cosign (Sigstore bundle) and generates SLSA build provenance attestations for archives, SBOMs, and checksums; `get.aibutler.dev` installers verify both the signature and archive SHA-256 before installing a user-local binary (no sudo)
 - **Zero CVEs** — `govulncheck` verified clean
 - **Responsible disclosure** — see [SECURITY.md](SECURITY.md)

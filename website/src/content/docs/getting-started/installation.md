@@ -52,6 +52,27 @@ performs on first run. Set `AIBUTLER_NO_UP=1` to install without starting
 directory. On Windows ARM64, install `cosign` on `PATH` first (no pinned
 cosign Windows ARM64 build is published).
 
+## Auto-start at login and updates
+
+```bash
+# Run at login as a user-level service (no sudo / admin):
+# systemd --user on Linux, LaunchAgent on macOS, logon Scheduled Task on Windows
+aibutler service install            # add --no-start to enable without starting now
+aibutler service status
+aibutler service restart
+aibutler service uninstall
+
+# Check for / verify and install the latest signed release
+aibutler update --check
+aibutler update
+```
+
+`aibutler update` verifies the cosign signature on `checksums.txt` and the
+archive SHA-256, verifies the new binary with `version`, replaces the current
+executable atomically, and restores the previous binary if verification
+fails. Restart a running instance afterward (`aibutler stop && aibutler up`
+or `aibutler service restart`).
+
 ## Verify a release manually
 
 ```bash
