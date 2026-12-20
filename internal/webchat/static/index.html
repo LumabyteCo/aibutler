@@ -67,7 +67,7 @@
       </div>
       <div class="header-actions">
         <span id="agent-pill" class="pill pill-agent" title="Active persona">Butler</span>
-        <span id="budget-pill" class="pill pill-budget" title="Cost this period" hidden>—</span>
+        <span id="budget-pill" class="pill pill-budget" title="Cloud API spending this period (local models are free)" hidden>—</span>
         <span id="conn-pill" class="pill pill-conn conn-connecting" title="Connecting…">
           <span class="dot"></span><span class="conn-label">connecting</span>
         </span>
@@ -150,9 +150,9 @@
           </div>
           <div class="tile" data-target="spending">
             <div class="tile-icon">💰</div>
-            <div class="tile-label">Spent this period</div>
+            <div class="tile-label" id="tile-cost-label">API spending</div>
             <div class="tile-value" id="tile-cost">—</div>
-            <div class="tile-footer">Across all models</div>
+            <div class="tile-footer" id="tile-cost-footer">Cloud API usage this period</div>
           </div>
           <div class="tile" data-target="apps">
             <div class="tile-icon">🔗</div>
@@ -322,12 +322,13 @@
     <section class="panel panel-spending" data-panel="spending">
       <div class="panel-inner">
         <h2 class="panel-heading">Spending</h2>
-        <p class="panel-sub">What you've spent on AI this period.</p>
+        <p class="panel-sub" id="spending-sub">What you've spent on cloud AI APIs this period. Local models run on your machine at no API cost.</p>
 
         <div class="big-number">
           <span class="big-number-value" id="spending-total">$0.00</span>
-          <span class="big-number-label">spent this period</span>
+          <span class="big-number-label" id="spending-total-label">API spending — no calls yet</span>
         </div>
+        <div id="spending-local-note" class="panel-hint" hidden></div>
 
         <h3 class="section-heading">Breakdown</h3>
         <div id="spending-breakdown" class="spending-list">

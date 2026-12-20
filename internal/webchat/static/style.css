@@ -145,6 +145,8 @@ button[type="submit"]:hover{background:#0052cc}
 .spending-item-name{font-weight:500;color:#333;font-size:.92rem}
 .spending-item-detail{font-size:.78rem;color:#888;margin-top:2px}
 .spending-item-cost{font-weight:700;color:#00884a;font-size:1.05rem}
+.spending-item-cost.spending-item-local{color:#888;font-weight:600;font-size:.88rem}
+body.dark .spending-item-cost.spending-item-local,body:not(.light) .spending-item-cost.spending-item-local{color:#999}
 
 /* ============ Settings panel ============ */
 .settings-group{background:#fafafa;border:1px solid #eaeaea;border-radius:12px;padding:18px 20px;margin-bottom:14px}
