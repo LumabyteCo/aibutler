@@ -112,6 +112,10 @@ func main() {
 		runFunc(func() error { return cli.CmdStop(cli.DefaultDataDir(), os.Args[2:], os.Stdout) })
 	case "doctor":
 		runFunc(func() error { return cli.CmdDoctor(cli.DefaultDataDir(), os.Args[2:], os.Stdout) })
+	case "service":
+		runFunc(func() error { return cli.CmdService(cli.DefaultDataDir(), os.Args[2:], os.Stdout) })
+	case "update":
+		runFunc(func() error { return cli.CmdUpdate(os.Stdout, os.Args[2:]) })
 	case "start", "run":
 		runDefault()
 	case "help", "-h", "--help":
@@ -166,6 +170,8 @@ Usage:
   aibutler status            Show the running instance status
   aibutler stop              Stop the running instance
   aibutler doctor            Diagnostic checks (config, port, Ollama, instance)
+  aibutler service <cmd>     User-level auto-start (install, uninstall, status, start, stop, restart)
+  aibutler update            Verify and install the latest signed release (--check, --force, --version vX.Y.Z)
   aibutler start             Start AI Butler (channels + scheduler)
   aibutler                   Same as 'start'
   aibutler setup            Show setup configuration

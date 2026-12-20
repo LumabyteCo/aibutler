@@ -1,8 +1,9 @@
 # `aibutler up` — One-command bootstrap design
 
 Status: foundation, local model provisioning, default-on local auth, browser
-onboarding, and the signed `get.aibutler.dev` installer implemented. Later
-PRs add service auto-start/update and the optional Docker bundle.
+onboarding, the signed `get.aibutler.dev` installer, and user-level service
+auto-start/self-update implemented. Later work adds the optional Docker
+compose bundle.
 
 ## Goal
 
@@ -104,6 +105,58 @@ mistaken for this instance.
 - If `state.json` exists, `up` verifies it with `CheckHealth` (including
   instance ID). Healthy → reuse/open; unhealthy/stale → clean stale state
   and start fresh.
+
+## Service auto-start and self-update
+
+### `aibutler service`
+
+User-level, no-sudo service management (never writes system paths or invokes
+sudo):
+
+```
+aibutler service install [--no-start]
+aibutler service uninstall
+aibutler service status
+aibutler service start | stop | restart
+```
+
+| Platform | Mechanism | File / task |
+|---|---|---|
+| Linux | `systemd --user` (`systemctl --user daemon-reload/enable/restart`) | `$XDG_CONFIG_HOME/systemd/user/aibutler.service` (or `~/.config/systemd/user/aibutler.service`) |
+| macOS | LaunchAgent (`launchctl bootstrap gui/<uid>`) | `~/Library/LaunchAgents/dev.aibutler.agent.plist` |
+| Windows | Task Scheduler logon task (`schtasks /SC ONLOGON /RL LIMITED`) | `%LOCALAPPDATA%\aibutler\aibutler-service.cmd` + task `AI Butler` |
+
+The generated unit/plist/task runs `aibutler run` in the foreground under the
+user service manager with `AIBUTLER_DATA=<dataDir>` (plus `AIBUTLER_CONFIG`,
+`OLLAMA_HOST`, and `AIBUTLER_NO_OLLAMA_DOWNLOAD` when set) and restarts on
+failure. `install` enables login auto-start and starts the service now unless
+`--no-start` is passed or an instance is already healthy (then it notes the
+service takes over at next login / `service restart`). `uninstall` stops and
+removes the definition. When the platform service-manager command is absent
+(e.g., minimal container/WSL), the unit file is still written and the note is
+printed; no sudo fallback is attempted.
+
+### `aibutler update`
+
+```
+aibutler update [--check] [--force] [--version vX.Y.Z]
+```
+
+Resolves the latest published release (or the requested version), downloads
+`checksums.txt` and `checksums.txt.sigstore.json`, verifies the **cosign
+keyless signature** pinned to
+`https://github.com/LumabyteCo/aibutler/.github/workflows/release.yml@refs/tags/<tag>`
+with issuer `https://token.actions.githubusercontent.com`, verifies the
+platform archive's SHA-256 against the signed checksums, extracts the new
+binary to a temp path, verifies it with `version`, then atomically replaces
+the current executable (same directory temp + rename, preserving mode). If
+post-install verification fails, the previous binary is restored from a
+private backup; no `sudo` is used and a non-writable install directory fails
+with an actionable error. When `cosign` is absent it downloads pinned cosign
+`v3.1.7` and verifies its hard-coded SHA-256 (same table as the installer).
+`--check` only reports current vs latest and downloads no release assets.
+After a successful update, restart a running instance with
+`aibutler stop && aibutler up` or `aibutler service restart`.
 
 ## Signed release installer (`get.aibutler.dev`)
 
@@ -304,6 +357,5 @@ Implemented for fresh data dirs (no `config.yaml`):
 
 ## Out of scope for this phase
 
-Service auto-start/update (systemd/LaunchAgent/Windows), optional Docker
-compose bundle, and the fresh-VM test matrix (tracked in the v0.9.0 build
-order).
+Optional Docker compose bundle and the fresh-VM test matrix (tracked in the
+v0.9.0 build order).
