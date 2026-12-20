@@ -6,8 +6,8 @@ AI Butler takes security seriously. This document explains how to report a vulne
 
 | Version | Supported |
 |---------|-----------|
-| v0.8.x  | ✅ |
-| Older development builds (v0.1–v0.7) | ❌ |
+| v0.9.x  | ✅ |
+| Older development builds (v0.1–v0.8) | ❌ |
 
 ## Reporting a Vulnerability
 
@@ -108,7 +108,9 @@ All auth methods are implemented and pass unit tests. Real-world validation in p
 
 ## Audit Posture
 
-### Current (v0.8)
+### Current (v0.9)
+
+- **v0.9 hardening** — default-on loopback handoff session auth + Host guard; browser onboarding with vault-backed optional cloud key and live adapter reload; keyless cosign signatures + SLSA build provenance attestations on releases; signature-verifying user-local installers; user-level service auto-start + verified self-update with rollback; optional Docker Compose bundle with loopback-only port, handoff auth, Host guard, and encrypted file-vault persistence.
 
 - **59 internal security review passes** across the v0.1–v0.7 development cycles (plus the v0.8 hardening changes below). 74 findings were discovered across these passes; 70+ have been fixed. The remaining items are tracked internally and will be resolved before v1.0.
 - **v0.8 hardening** — local HTTP API bearer authentication and origin checks; plugin tool calls routed through the capability dispatcher; Home Assistant entity-authorization invariant and 4 MiB response cap; shell argument guards and JXA default-deny; Home Assistant and A2A URL transport policies; bounded strict JSON decoding across local APIs and model clients; voice STT path-traversal, embedding-index, and Discord heartbeat fixes.

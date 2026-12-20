@@ -3,6 +3,8 @@ package tests
 import (
 	"os"
 	"testing"
+
+	"github.com/LumabyteCo/aibutler/internal/cli"
 )
 
 func TestGoreleaserYMLExists(t *testing.T) {
@@ -32,5 +34,17 @@ func TestHelmChartExists(t *testing.T) {
 func TestSystemdServiceExists(t *testing.T) {
 	if _, err := os.Stat("../deploy/systemd/aibutler.service"); os.IsNotExist(err) {
 		t.Fatal("deploy/systemd/aibutler.service not found")
+	}
+}
+
+// TestVersionIsOverridableForReleaseBuilds guards against Version becoming a
+// const again: GoReleaser and Docker inject the tag with -ldflags -X, which
+// only works on package-level variables.
+func TestVersionIsOverridableForReleaseBuilds(t *testing.T) {
+	old := cli.Version
+	defer func() { cli.Version = old }()
+	cli.Version = "9.9.9-test"
+	if cli.Version != "9.9.9-test" {
+		t.Fatal("cli.Version must be a variable so -ldflags -X can override it")
 	}
 }

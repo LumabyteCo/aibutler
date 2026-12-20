@@ -3,19 +3,19 @@ title: Web Chat
 description: AI Butler's built-in web interface — 7-panel dashboard, streaming replies, file upload, voice input, dark mode, mobile responsive. Zero configuration, works out of the box.
 ---
 
-**Web Chat is AI Butler's flagship channel.** It's one of the two channels marked `ready` (the terminal REPL is the other) — the remaining 10 channels (Telegram, Slack, Discord, WhatsApp, Teams, Google Chat, LINE, IRC, webhook, Nostr) are in beta pending real-world validation. When you run `./aibutler run`, you immediately get a production-quality web chat at [http://localhost:3377](http://localhost:3377) with no additional configuration.
+**Web Chat is AI Butler's flagship channel.** It's one of the two channels marked `ready` (the terminal REPL is the other) — the remaining 10 channels (Telegram, Slack, Discord, WhatsApp, Teams, Google Chat, LINE, IRC, webhook, Nostr) are in beta pending real-world validation. `aibutler up` starts the loopback Web Chat and opens the browser with a one-time handoff link; plain `aibutler run` prints the same link.
 
-This page is a full visual tour — every screenshot is live output from a running instance.
+This page is a visual tour. Screenshots use the seeded demo workspace described in the [Quick Start](/getting-started/quick-start/); the UI and data surfaces are real.
 
 ## Zero config
 
 ```bash
-./aibutler run
+aibutler up
 ```
 
-That's the entire setup. Open `http://localhost:3377` and you're chatting. No API keys, no vault entries, no credentials, no OAuth flow, no external dependencies beyond the model provider you're already using.
+That's the entire native setup: local model provisioning (if needed), WebChat on the first free port at/above `3377`, and a browser handoff link. First launch shows onboarding in the browser (model status, optional cloud key, safe defaults). No API keys are required if you use the local Ollama path.
 
-By default it binds to localhost on port 3377. To reach it from other devices on your LAN (phones, tablets, other laptops), set `bind_address: 0.0.0.0` in `config.yaml` — see [Configuration](#configuration) below.
+By default it binds to `localhost` on port 3377 and requires the per-run handoff session cookie; opening `http://localhost:3377` directly returns `401`. For remote access, keep the loopback bind and use an SSH tunnel/reverse proxy, or configure a bind address and authentication deliberately — see [Security](#authentication) below.
 
 ## The welcome screen — first impression
 
@@ -26,7 +26,7 @@ When you first open the web chat, you land on the welcome screen with 6 starter 
 The header pills at the top right show live state:
 
 - **Butler** (blue) — the active persona name
-- **$1.61 used** (green) — cost spent this period, pulled live from `/api/dashboard/costs`
+- **API cost pill** (green, only shown after paid cloud API usage) — spend this period from `/api/dashboard/costs`; hidden for local-only runs because local models are free
 - **connected** (green) — WebSocket connection status (flips to *connecting* / *offline* as the connection state changes)
 
 ## The 7-panel sidebar dashboard
@@ -39,24 +39,25 @@ Standard conversational interface with streaming token-by-token replies, file up
 
 ### 2. Home — at-a-glance dashboard
 
-![AI Butler Home panel with 4 live tiles (Memories saved, Conversations, Spent this period, Connected apps) and a Quick Actions row with 4 prompt shortcuts (Morning briefing, Set a daily reminder, Summary about me, Show skills)](/screenshots/02-home-dashboard.png)
+![AI Butler Home panel with 4 live tiles (Memories saved 15, Conversations 6, Runs locally / On-device — no API charges, Connected Apps 1) and a Quick Actions row with 4 prompt shortcuts (Morning briefing, Set a daily reminder, Summary about me, Show skills)](/screenshots/02-home-dashboard.png)
 
-Four live tiles pulled from `/api/dashboard/stats`:
+Four live tiles pulled from `/api/dashboard/stats` and `/api/dashboard/costs`:
 
 - **Memories saved** — total count of notes, people, and key facts in the knowledge graph
 - **Conversations** — how many sessions you've had
-- **Spent this period** — live USD cost from the model API
+- **Runs locally / API spending** — local-only usage shows **On-device** with no API charges; a paid cloud provider shows real API spend instead
 - **Connected apps** — how many messaging channels are active
 
-Plus a **Quick Actions** row with six pre-written prompts that jump back to the Chat panel with the input pre-filled. Perfect for repeating common tasks (morning briefing, daily reminder setup, summary-about-me, etc.).
+Plus a **Quick Actions** row with four pre-written prompts that jump back to the Chat panel with the input pre-filled. Perfect for repeating common tasks (morning briefing, daily reminder setup, summary-about-me, etc.).
 
 ### 3. Memories — browse what Butler knows about you
 
-![AI Butler Memories panel showing mini-stats (1 note, 6 people & things, 2 key facts) and a list of recent notes with source labels and timestamps, plus a tip hint with a 'Try it' inline link](/screenshots/03-memories-panel.png)
+![AI Butler Memories panel showing mini-stats (4 notes, 7 people & things, 4 key facts), key-fact cards with category labels, pin/fix/forget actions, and recent notes with source labels and relative timestamps, plus a tip hint with a 'Try it' inline link](/screenshots/03-memories-panel.png)
 
 Shows the memory system's contents directly:
 
-- **Mini-stats** — notes, people & things, key facts
+- **Mini-stats** — notes, people & things, active key facts
+- **Key facts** — current beliefs with category, pin/fix/forget actions and conflict review when a newer statement replaces an older one
 - **Recent notes** — cards with source label, timestamp, and content
 - **Tip hint** — clickable "Try it" link that pre-fills a "remember this" prompt
 
@@ -82,19 +83,19 @@ If you're not running mission mode, the panel simply shows zero missions — it'
 
 ### 6. Spending — live cost tracking
 
-![AI Butler Spending panel with a big gradient card showing $1.61 spent this period, followed by a per-model breakdown list (claude-sonnet-4-6 484.8k tokens $1.61) and a hint about setting budget alerts in Settings](/screenshots/05-spending-panel.png)
+![AI Butler Spending panel for local-only usage: big gradient card showing ~$2.13 would have cost on a hosted API — you spent $0 locally, a note that the estimate uses Claude Sonnet rates and actual cost is $0, and a breakdown row for qwen3.5:2b-q8_0 showing 478.0k tokens · ~$2.13 cloud equiv. and Local · no API charge](/screenshots/05-spending-panel.png)
 
-Live per-model cost breakdown that updates every time a model call completes:
+Live per-model usage/cost breakdown:
 
-- **Big gradient card** — total spent this period
-- **Per-model list** — each model you've used, with total tokens and cost
-- **Budget hint** — pointer to set monthly alerts in Settings
+- **Big gradient card** — actual paid API spend, or for local-only usage the cloud-equivalent estimate with an explicit **$0 local** label
+- **Per-model list** — each model you've used, with total tokens and either actual API cost or "Local · no API charge"
+- **Local note** — explains which reference rates were used and that actual local cost is $0
 
 The update is debounced so it doesn't jitter on every token, but it feels real-time on any practical model call.
 
 ### 7. Settings — theme, language, activity
 
-![AI Butler Settings panel with three sections: Appearance (Theme Auto/Light/Dark, Language EN/AR), Welcome Screen (show again button), and About (Activity stats like '10 conversations · 6 things saved · 1 notes', Version v0.1.0, Docs and GitHub links)](/screenshots/06-settings-panel.png)
+![AI Butler Settings panel with three sections: Appearance (Theme Auto/Light/Dark, Language EN/AR), Welcome Screen (show again button), and About (Activity stats '6 conversations · 7 things saved · 4 notes', Version v0.9.0, Docs and GitHub links)](/screenshots/06-settings-panel.png)
 
 Three grouped sections:
 
@@ -102,7 +103,7 @@ Three grouped sections:
 - **Welcome screen** — "Show again" button to reset the welcome-screen dismissal
 - **About** — Activity summary with consumer-friendly language ("10 conversations · 6 things saved · 1 notes"), version number, and links to docs + GitHub
 
-Everything is persisted in localStorage per-browser, so preferences survive reloads but don't leak across devices.
+Theme/language preferences are persisted in localStorage per-browser. Activity stats and version come from the running instance.
 
 ## Dark mode — first-class
 
@@ -122,7 +123,7 @@ Out-of-the-box support:
 - **Spreadsheets** (CSV, XLSX) — parsed into structured data
 - **Archives** (ZIP, TAR) — listed and optionally extractable
 
-The `max_upload_size_mb` config controls the per-file limit (default 25 MB).
+The `configurations.web.max_upload_size_mb` setting controls the per-file limit (default 20 MB).
 
 ## Voice input
 
@@ -140,7 +141,7 @@ The entire UI is mobile-responsive. On narrow viewports (≤900px) the sidebar c
 
 Tap any nav item or the backdrop to close the drawer. All 7 panels work on mobile with the same functionality as desktop — no feature parity loss.
 
-Access it from your phone over LAN at `http://your-machine-ip:3377` — mDNS discovery (`aibutler.local`) is in beta. The web chat installs as a PWA (beta): a web app manifest, a service worker with an offline shell, and home-screen icons ship out of the box — use your browser's "Add to Home Screen" / "Install app".
+The web chat ships a PWA manifest, service worker, and home-screen icons (`beta`); use your browser's "Add to Home Screen" / "Install app" where served over localhost/HTTPS. Remote access should go through an SSH tunnel or a reverse proxy with authentication rather than exposing the loopback listener.
 
 ## Streaming and reconnection
 
@@ -154,20 +155,23 @@ All of this is in `internal/webchat/static/chat.js` — ~730 lines of vanilla JS
 
 ## Authentication
 
-By default Web Chat is **open on the configured bind address**. For LAN use that's fine — your LAN is the security boundary. For internet-exposed deployments, enable authentication:
+Local-session auth is **on by default** for every loopback launch:
 
-```yaml
-configurations:
-  auth:
-    enabled: true
-    session_timeout: 24h
-    require_totp: false
-```
-
-Supported methods (all `beta` pending real-world validation):
-
-- **Password** — bcrypt-hashed, per-user
-- **TOTP 2FA** — RFC 6238, any authenticator app
+- `up`/`run`/`start` generate a per-run handoff token; the browser exchanges
+  `/auth/handoff?code=…` for an `HttpOnly; SameSite=Strict` session cookie.
+- WebChat, `/ws`, `/upload`, `/api/history`, and `/api/dashboard/*` reject
+  requests without that cookie; `Host` headers are validated against loopback
+  names to block DNS rebinding.
+- `/mcp/v2`, `/api/vscode/`, and the onboarding API `/api/setup/` accept either
+  the session cookie or `Authorization: Bearer <butler_http_token>` with JSON
+  content-type and same-origin checks. Retrieve the token with
+  `aibutler vault get butler_http_token`.
+- Non-loopback binds (`bind_address: 0.0.0.0`) use the existing
+  password/TOTP/RBAC/OIDC/WebAuthn beta surfaces documented in
+  [Security Model](/security/model/). The Docker image defaults to
+  `AIBUTLER_LOCAL_AUTH=1` and prints the handoff link in the container logs;
+  the `aibutler up --docker` bundle also restricts Host headers to loopback
+  because its port is published only on `127.0.0.1`.
 - **OIDC SSO** — Auth0, Okta, Keycloak, Authelia, ZITADEL, Google Workspace
 - **FIDO2 / WebAuthn** — hardware security keys (YubiKey, SoloKey, Apple Touch ID)
 

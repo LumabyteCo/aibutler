@@ -1,21 +1,35 @@
 ---
 title: Quick Start
-description: Get AI Butler running in 5 minutes — install, add a key, run, chat. Screenshot-driven walkthrough.
+description: Get AI Butler running in one command — signed install, browser onboarding, and a tour of the web chat, memory, and dashboard.
 ---
 
-This is a screenshot-driven walkthrough. Follow it top-to-bottom and you'll have a running, remembering, self-hosted AI assistant in **under 5 minutes**.
+AI Butler is a self-hosted personal AI agent. The fastest path is one signed
+installer command, which starts a local loopback WebChat and opens a browser
+onboarding screen.
 
-> **Before you start:** you need [Go 1.26+](https://go.dev/dl/) and an AI model API key (Anthropic Claude is the smoothest path — grab one at [console.anthropic.com](https://console.anthropic.com)). Or install [Ollama](https://ollama.com) for a fully-local, zero-cost setup.
+> **Before you start:** you do not need Go for the one-line installer; you only
+> need it if you choose to build from source. Local models are free (Ollama is
+> provisioned automatically on the native path); a cloud API key is optional
+> and can be added during onboarding.
 
 ## Step 1 — Install
 
-The fastest path is the signed one-line installer (macOS / Linux), which verifies the cosign signature and SHA-256, installs a user-local binary without sudo, and runs `aibutler up`:
+The signed installer verifies the release's cosign keyless signature and
+SHA-256 checksum, installs a user-local binary without sudo, and runs
+`aibutler up`:
 
 ```bash
+# macOS / Linux
 curl -fsSL https://get.aibutler.dev | sh
+
+# Windows (PowerShell 5.1+ / 7+)
+irm https://get.aibutler.dev/install.ps1 | iex
 ```
 
-Prefer building from source? No CGO, no Docker, no Postgres — one `go build` and you have the whole thing:
+The installer places `aibutler` at `~/.local/bin/aibutler` (or
+`%LOCALAPPDATA%\Programs\aibutler\bin\aibutler.exe` on Windows) and prints a
+PATH hint if needed. Prefer building from source? No CGO, no Docker, no
+external database:
 
 ```bash
 git clone https://github.com/LumabyteCo/aibutler.git
@@ -23,300 +37,308 @@ cd aibutler
 CGO_ENABLED=0 go build -o aibutler .
 ```
 
-You should now have an `aibutler` binary in the current directory, ~18 MB, statically linked.
-
 **Verify:**
 
 ```bash
-./aibutler version
-# aibutler v0.1.0
+aibutler version
+# aibutler v0.9.0
 ```
 
-## Step 2 — Add an AI model key
+See [Installation](/getting-started/installation/) for manual release
+verification (`cosign verify-blob`, `gh attestation verify`), auto-start at
+login (`aibutler service install`), and `aibutler update`.
 
-AI Butler stores credentials in an OS-keyring-backed vault. Nothing goes in plain text, nothing gets committed to git, nothing gets exposed to the model provider beyond the key itself.
-
-Pick one provider to start with (you can add more later):
+## Step 2 — Start and onboard
 
 ```bash
-# Anthropic Claude — the fastest path, best quality
-./aibutler vault set anthropic_api_key sk-ant-...
-
-# OpenAI GPT (beta)
-./aibutler vault set openai_api_key sk-...
-
-# Google Gemini (beta)
-./aibutler vault set gemini_api_key AIza...
-
-# Ollama — fully local, zero cost, install Ollama first
-ollama pull llama3.2
-# No vault key needed — AI Butler auto-detects Ollama on startup
+aibutler up
 ```
 
-:::tip[No cloud, no cost, no problem]
-If you have Ollama running locally, AI Butler auto-detects it and uses it for both chat and memory embeddings. **Fully offline, zero cloud calls, zero subscription.**
-:::
+On a fresh data directory, `up`:
 
-## Step 3 — Run
+- detects an existing Ollama or starts/installs a user-level loopback Ollama
+  (SHA-256 verified official release; no sudo),
+- pulls a small tools-capable local chat model plus an embedding model from a
+  filtered fallback catalog, and writes a minimal `config.yaml`,
+- starts the WebChat instance on the first free port at/above `3377` (or
+  `--port <n>`), waits for instance-verified health, and opens the browser at
+  the one-time `/auth/handoff?code=…` link.
+
+If model provisioning fails (for example offline), the UI still launches so
+you can add a cloud API key in onboarding. The first launch shows the
+onboarding screen:
+
+![AI Butler onboarding overlay: model ready card showing the local Ollama model and embedding model, optional cloud API key form with provider selector, safe defaults checklist (WebChat only, read-only shell allowlist, L1 autonomy, smart-home safety controls off), and Start using AI Butler button](/screenshots/00-onboarding.png)
+
+- **Your model** — live status of the local Ollama model (or cloud key
+  presence), with a refresh action while a model is still being prepared.
+- **Cloud API key (optional)** — Anthropic or OpenAI key stored in the
+  encrypted vault; saving it reloads the model adapter immediately without a
+  restart.
+- **Safe defaults** — WebChat only, `allowlist` shell mode with the read-only
+  starter set, `l1` autonomy (one turn at a time, capabilities still gated),
+  and smart-home safety controls (locks/alarms/garages) off.
+
+Click **Start using AI Butler** when ready. Onboarding completion is saved in
+`config.yaml`, so later launches go straight to WebChat. You can also check
+status, open the printed handoff link again, or stop the instance:
 
 ```bash
-./aibutler run
+aibutler status      # version, PID, port, handoff link, log path
+aibutler doctor      # redacted diagnostics (config, port, Ollama, instance)
+aibutler stop        # stop this instance (and a managed Ollama child)
 ```
 
-You should see something like this:
+Optional: run AI Butler at login as a user-level service (systemd `--user`,
+LaunchAgent, or Windows logon task; no sudo):
 
-```
-AI Butler v0.1.0 starting...
-AI provider connected: Anthropic Claude
-Embedding provider connected: Ollama Embeddings (auto: nomic-embed-text)
-Scheduler started.
-Channel started: webchat
-LAN discovery started.
-
-WebChat: http://127.0.0.1:3377/auth/handoff?code=...
-Dashboard: http://127.0.0.1:3377/api/dashboard/stats
-
-Ready. Press Ctrl+C to stop.
+```bash
+aibutler service install
 ```
 
-Now open the **handoff link** printed in the terminal. It exchanges the one-time code for an `HttpOnly; SameSite=Strict` session cookie, then redirects you to the UI (and the first-run onboarding screen). Opening `http://localhost:3377` directly returns `401 Unauthorized` by default.
+## Step 3 — Your first chat
 
-## Step 4 — Your first chat
+Open the handoff link printed by `up`/`status` if the browser did not open
+automatically. Opening `http://localhost:3377` directly returns `401` by
+default: the handoff link exchanges a per-run code for an `HttpOnly;
+SameSite=Strict` session cookie. The sidebar has seven panels: Chat, Home,
+Memories, Connected Apps, Missions, Spending, and Settings.
 
-You should land on the welcome screen. Left sidebar has seven panels (Chat, Home, Memories, Connected Apps, Missions, Spending, Settings). The chat area shows 6 starter prompts — click any one to fill the input, or just type your own.
+![AI Butler welcome screen with seven-panel sidebar (Chat, Home, Memories, Connected Apps, Missions, Spending, Settings), version v0.9.0 footer, a top-hat logo, 'What can I help you with?' heading, and six starter prompt cards in two rows](/screenshots/01-welcome-screen.png)
 
-![AI Butler welcome screen with 6 starter prompts](/screenshots/01-welcome-screen.png)
+Click a starter card or type your own message. Starter prompts cover core
+areas (morning briefing, remembering something, scheduling a task, exploring
+files, querying memory, and inspecting capabilities).
 
-Click one of the starters, or type something like:
+Try:
 
-> *Remember that my current project is called Project Apollo and I'm building it in Go.*
+> *Remember that my current project is Project Apollo — a local-first API
+> gateway written in Go.*
 
-Hit **Send**. You'll see the typing indicator briefly, then the assistant's response. Memory is already active — whatever you tell AI Butler is saved to the knowledge graph, the full-text index, and the vector store, all at once.
+Then ask:
 
-Now ask it to recall what it just learned:
+> *What do you remember about my current project?*
 
-> *Search your memory and summarize what you know about me.*
+![AI Butler chat panel showing a short conversation where the user asks Butler to remember Project Apollo as a local-first API gateway in Go, and Butler confirms and recalls it along with the user's preference for Go and TypeScript](/screenshots/08-first-chat.png)
 
-You'll get something like this:
+The chat panel renders the recent conversation from local SQLite history
+after a reload. When local models are used, the header shows no API cost pill
+and the Home/Spending panels describe usage as on-device and free; a cloud
+API cost pill appears only after paid API calls are made.
 
-![AI Butler chat response summarizing memories about the user](/screenshots/08-first-chat.png)
+## Step 4 — Explore the dashboard
 
-Notice the budget pill at the top-right ticked up — AI Butler tracks every model call's cost live. The agent remembered the Project Apollo project, the Go preference, and combined them into a coherent summary.
-
-## Step 5 — Explore the dashboard
-
-The sidebar has six more panels beyond Chat. All of them pull **live data** from the running instance — no fake numbers, no placeholders. (The Missions panel, which tracks long-running goals, is covered on the [Web Chat page](/channels/webchat/).)
+The remaining panels pull live data from the running instance.
 
 ### Home
 
-Click **Home** in the sidebar. You get a dashboard view with 4 live tiles and a Quick Actions row:
+![AI Butler Home panel with four live tiles (Memories saved 15, Conversations 6, Runs locally / On-device — no API charges, Connected Apps 1) and a Quick Actions row with four prompt shortcuts (Morning briefing, Set a daily reminder, Summary about me, Show skills)](/screenshots/02-home-dashboard.png)
 
-![AI Butler Home dashboard with live tiles for memories, conversations, spending, and connected apps](/screenshots/02-home-dashboard.png)
-
-- **Memories saved** — total count across notes, people, and key facts
-- **Conversations** — how many sessions you've had
-- **Spent this period** — live USD cost from the model API
-- **Connected apps** — number of active messaging channels
-
-The **Quick Actions** row is six pre-written prompts that jump you back to the chat panel with the input pre-filled. Great for repeating common tasks.
+- **Memories saved** — notes + people/things + active key facts
+- **Conversations** — session count in the database
+- **Runs locally / API spending** — local-only usage is framed as on-device
+  with no API charges; cloud API totals appear only when a paid provider is
+  used
+- **Connected apps** — active messaging channels (Web Chat is active here)
 
 ### Memories
 
-![AI Butler Memories panel showing notes, people, and key facts](/screenshots/03-memories-panel.png)
+![AI Butler Memories panel showing mini-stats (4 notes, 7 people & things, 4 key facts), key-fact cards with category labels, pin/fix/forget actions, and recent numbered notes with source labels and relative timestamps](/screenshots/03-memories-panel.png)
 
-This is one of AI Butler's core strengths. Three memory types:
+- **Notes** — captured thoughts and notes stored in SQLite
+- **People & things** — entities extracted from conversations into the
+  knowledge graph
+- **Key facts** — active claims with category, pin/fix/forget actions, and
+  conflict review when a confident older fact is superseded
 
-- **Notes** — everything you've explicitly told it to remember
-- **People & things** — entities automatically extracted from conversations (names, projects, places)
-- **Key facts** — distilled claims worth surfacing separately
-
-Everything is searchable via hybrid search (FTS5 keyword + vector semantic + knowledge-graph traversal, all combined with Reciprocal Rank Fusion). Ask the agent about anything — it'll find the right context even if you don't remember the exact words.
+Everything is stored locally (SQLite FTS5 + knowledge graph + vector
+embeddings) and searchable via hybrid recall. See
+[Memory & Knowledge](/features/memory/) for the architecture.
 
 ### Connected Apps
 
-![AI Butler Connected Apps panel showing Web Chat active and 6 channels to add](/screenshots/04-connected-apps.png)
+![AI Butler Connected Apps panel showing Web Chat as the active channel with a Connected badge and an Add another grid linking to Telegram, WhatsApp, Slack, Discord, Microsoft Teams, and Custom channels](/screenshots/04-connected-apps.png)
 
-Shows which messaging channels you're running right now. The Web Chat card is always there (you're looking at it). The "Add another" grid links to per-channel setup docs for Telegram, WhatsApp, Slack, Discord, Teams, and custom webhooks.
-
-The 10 messaging channels beyond web chat and the terminal REPL are **beta** — the code is complete and unit-tested, but we're asking the community to help validate them end-to-end with real credentials. [Pick one to help test](/channels/overview/).
+Shows which messaging channels are running. Web Chat is always active on the
+web UI; the "Add another" grid links to per-channel setup docs. The 10
+messaging channels beyond Web Chat and the terminal REPL are **beta** — the
+adapters are implemented and unit-tested, but community validation with real
+credentials is ongoing. [Pick one to help test](/channels/overview/).
 
 ### Spending
 
-![AI Butler Spending panel with big total and per-model breakdown](/screenshots/05-spending-panel.png)
+![AI Butler Spending panel for local-only usage: big gradient card shows ~$2.13 would have cost on a hosted API — you spent $0 locally, a note says the estimate uses Claude Sonnet API rates and actual cost is $0 because inference runs on your machine, and the breakdown lists qwen3.5:2b-q8_0 with 478.0k tokens and 'Local · no API charge'](/screenshots/05-spending-panel.png)
 
-Live per-model cost breakdown. Updates every time a model call completes. Compare model efficiency side-by-side, catch runaway costs early, set budget alerts later in **Settings**.
+Local model usage is never presented as a bill: it shows what the tokens
+*would have cost* at Claude Sonnet reference rates next to the explicit $0
+local cost. Paid cloud API usage shows actual per-model spend instead. Budget
+alerts and monthly caps are configured in `config.yaml` / the Settings docs.
 
 ### Settings
 
-![AI Butler Settings panel with theme, language, activity, and about sections](/screenshots/06-settings-panel.png)
+![AI Butler Settings panel with Appearance (Theme Auto/Light/Dark buttons, Language selector), Welcome screen (Show again button), and About (Activity summary 6 conversations · 7 things saved · 4 notes, Version v0.9.0, Docs and GitHub links)](/screenshots/06-settings-panel.png)
 
-Theme picker (Auto / Light / Dark — honors your system preference on Auto), language selector (EN / AR with RTL support; 12 more languages planned), welcome-screen reset, activity summary, version, and links to docs + GitHub.
+Theme picker (Auto/Light/Dark), language selector (English / Arabic RTL),
+welcome-screen reset, activity summary, running version, and links to docs and
+GitHub.
 
-## Real conversations — AI Butler at work
+## Example conversations — AI Butler at work
 
-The walkthrough above showed you the **mechanics** — install, run, explore the dashboard. This section shows **what it actually feels like to use AI Butler** through five natural conversations captured live against a running instance. Every screenshot is real output; nothing is staged.
-
-These five scenarios together show the core loop: **teach it once → it remembers forever → it acts on what it knows**. That's the whole product in 5 messages.
+The walkthrough above shows the mechanics. This section shows **what daily
+use looks like**: teach Butler once, then recall it in a fresh chat, schedule
+recurring work, inspect real files, and ask what tools are available. The
+screenshots below show a seeded demo workspace so the conversation examples
+are reproducible; the UI, storage, and tool surfaces are the real product.
 
 ### 1. Teach Butler about you
 
-Your very first conversation should be telling Butler who you are. It's the foundation for everything else — once these facts are stored, every future chat, schedule, reminder, and tool call can draw on them.
+> **You:** Please save these facts to long-term memory: I'm Sam Lee, a
+> backend engineer in Berlin at Acme Co. I prefer Go for backend work and
+> TypeScript for frontends. My current project is Project Apollo, an internal
+> API gateway. My daily routine includes an 8am morning briefing, and I'm
+> interested in MCP, A2A, and prompt optimization.
 
-> **You:** Please save these facts about me to your long-term memory so you remember them across conversations:
->
-> - My name is Sam Lee and I go by Sam
-> - I live in Berlin, Germany
-> - I'm a backend engineer at Acme Co, a B2B SaaS company
-> - My current main project is Project Apollo — an internal API gateway
-> - I prefer Go for backend work, TypeScript for frontends, and Ollama for local models
-> - My daily routine includes a morning briefing at 8am with weather, calendar, and top priorities
-> - I'm interested in MCP, A2A, prompt optimization, and agent interoperability
->
-> Confirm you've stored these as separate facts so you can recall them later.
+![AI Butler chat panel showing the user asking to save identity, location, role, project, preferences, routine, and interests, and Butler confirming what was saved across key facts, entities, and notes](/screenshots/getting-started/gs-01-memory-capture.png)
 
-The agent calls its memory tools (`memory.capture`, `memory.graph` for entity extraction) and returns a confirmation with a full breakdown of exactly what it stored:
+The assistant confirms what was stored and where across the local memory
+layers. In the Memories panel you can review every item, pin important facts,
+correct mistakes, or forget items permanently (with derived data cascading).
 
-![AI Butler web chat showing the agent confirming 7 stored facts in a table with each fact, its category, and which memory layer holds it (Knowledge Graph + Instruction), plus an explanation of the two-layer memory system](/screenshots/getting-started/gs-01-memory-capture.png)
+### 2. Prove memory persists in a new chat
 
-Notice how the response isn't just "got it" — the agent shows you **exactly what was stored** and **where** (knowledge graph for entities, instructions layer for preferences). That transparency is deliberate: you should always know what the agent remembers about you and be able to audit or correct it.
+Start a fresh chat (`+`) with no prior context and ask:
 
-### 2. Prove the memory is real — new chat, same knowledge
+> **You:** New chat, no reminders: what do you remember about me?
 
-Now click the **+ New** button at the top of the web chat to start a fresh conversation. Then ask Butler what it remembers about you — without reminding it of anything:
+![AI Butler fresh chat showing the assistant recalling the user's name, location, role at Acme Co, Project Apollo in Go, Go/TypeScript preferences, Ollama local models, MCP/A2A interests, and 8am briefing routine from local memory](/screenshots/getting-started/gs-02-memory-recall.png)
 
-> **You:** Without me reminding you, what do you remember about me from our earlier conversations? Search your memory and tell me:
->
-> 1. My name and where I live
-> 2. What I do for work
-> 3. My current main project
-> 4. My tech preferences
-> 5. Anything else you've stored about me
-
-The agent calls `memory.search` + `memory.graph` against the local SQLite store, pulls every matching fact, and reconstructs a complete profile — from the brand-new session, with no context except what's in memory:
-
-![Fresh chat showing the agent recalling stored facts about the user: current main project (AI Butler v0.1), tech preferences (Go/TypeScript/Ollama), daily routine (8am briefing), interests (MCP/A2A/prompt optimization), plus a note about data inconsistencies the agent spotted and offered to clean up](/screenshots/getting-started/gs-02-memory-recall.png)
-
-**This is the moment where AI Butler starts feeling like a real assistant.** A context window forgets; a database doesn't. AI Butler's memory lives in a local SQLite database with FTS5, a knowledge graph, and vector embeddings — so "do you remember X" isn't a party trick, it's the default.
-
-The screenshot also catches something subtle: at the bottom, the agent **noticed inconsistencies in its own stored data** (an old preference for Go vs a newer one for Rust) and offered to clean them up. That self-auditing behavior comes for free when memory is a real database instead of a sliding text window.
+The new session has no carried-over context; the response comes from local
+SQLite memory instead of a sliding chat window.
 
 ### 3. Schedule a daily briefing
 
-Now let's automate something. Tell Butler when you want a recurring task, in plain English:
+> **You:** Every weekday at 8am, send me a briefing in web chat. Remind me of
+> my top project, suggest one high-impact focus, and end with a short
+> encouraging line. Set it up and confirm.
 
-> **You:** Every weekday morning at 8am, send me a briefing on the web chat. The briefing should remind me of my current top project, suggest one high-impact thing to focus on, and end with a short encouraging line. Set it up now and confirm when it's scheduled.
+![AI Butler chat panel showing a confirmed Morning Briefing schedule with cron 0 8 * * 1-5, Web Chat channel, and a task description covering the top project, one high-impact focus, and an encouraging line](/screenshots/getting-started/gs-03-schedule-briefing.png)
 
-The agent parses the natural-language schedule, converts it to a cron expression, calls `schedule.create`, and confirms the result with a readable summary:
+The natural-language schedule becomes a cron expression persisted in SQLite.
+Ask later to list, change, pause, or delete it in plain language.
 
-![Agent confirming the scheduled task: "Morning Briefing Scheduled" with cron "Every weekday (Mon-Fri) at 8:00 AM", channel "Web Chat", a schedule ID, and a 3-point description of what each briefing will include](/screenshots/getting-started/gs-03-schedule-briefing.png)
+### 4. Explore files from chat
 
-Notice what you **didn't** have to do:
+> **You:** Take a look at `/tmp/aibutler-demo` and list the top 10 most
+> recently modified folders with a one-sentence guess about what each is. Use
+> your file tools — don't guess.
 
-- You didn't write `0 8 * * 1-5` — the agent figured out the cron
-- You didn't pick a channel — it defaulted to the one you're chatting on
-- You didn't give it a name — it auto-generated `Morning Briefing`
-- You didn't split "remind me, suggest a focus, add encouragement" into separate config fields — it turned your one paragraph into a multi-part task description
+![AI Butler chat panel showing a numbered list of ten folders in /tmp/aibutler-demo with likely purposes (apollo-gateway, docs/plans, scripts, notes, experiments/mcp, infra, prompts, benchmarks, web, archive) and a closing summary that the user is actively building Apollo](/screenshots/getting-started/gs-04-explore-files.png)
 
-The schedule is now persisted in SQLite and survives restarts. You'll see it fire at 8am the next weekday morning. To change, pause, or delete it later, just ask — *"pause my morning briefing"*, *"change my morning briefing to 9am"*, *"show me all my scheduled tasks"* — all of it flows through the same natural-language interface.
+File tools (`file.list`, `file.read`, `file.search`) are built in and
+capability-gated; workspace boundaries and path checks apply. Prefer more reach
+via the official [filesystem MCP server](https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem)?
+Add it under `configurations.mcp.servers` — see
+[Integrate an MCP Server](/ecosystem/integrate-mcp/).
 
-### 4. Explore your files without leaving the chat
+### 5. Ask what it can do
 
-AI Butler ships with **built-in file tools** (`file.list`, `file.read`, `file.search`) — no MCP server needed. The agent can read your actual workspace and answer real questions about what's there. (Want more filesystem reach via the official [filesystem MCP server](https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem)? Add it under `configurations.mcp.servers` — see [Integrate an MCP Server](/ecosystem/integrate-mcp/).)
+> **You:** Show me what you can do. Group your available tools by category
+> with a one-line description of each category.
 
-> **You:** Take a look at my Code directory at `/tmp/aibutler-demo` and tell me:
->
-> - The top 10 most recently modified folders (just names and a rough guess at what each one is)
-> - A one-sentence summary of what it looks like I'm working on based on what's there
->
-> Use your filesystem tools to actually look, don't guess.
+![AI Butler chat panel showing grouped tool categories: memory and knowledge, scheduling and tasks, files and code, shell and execution, web and browser, agents and protocols, smart home, voice and media, and data apps, with a closing note that every tool call is capability-gated and audited](/screenshots/getting-started/gs-05-introspect-tools.png)
 
-The agent calls `file.list` and `file.read`, reads real filesystem metadata, and builds a table of 10 actual folders with guessed purposes based on names and layouts:
+The agent can introspect its live tool registry, which varies with configured
+MCP servers, plugins, and channels. Every tool call is capability-gated and
+written to the local audit trail.
 
-![Agent listing the top 10 most recently modified folders in /tmp/aibutler-demo with real modification dates, best-guess descriptions for each, and a closing one-sentence summary inferring the user's current focus area from the folder names](/screenshots/getting-started/gs-04-explore-files.png)
-
-The summary line at the bottom — a one-sentence inference about what the user is working on — **is derived purely from folder names it just read off disk.** No guessing, no training-data recall. The same flow works for any question you'd normally ask by opening a file browser or terminal: *"what's in my Downloads folder?"*, *"show me my largest log files"*, *"read my README.md and summarize it."*
-
-### 5. Ask Butler what it can do
-
-When a new user first installs AI Butler, the single most useful thing they can ask is: **"what tools do you have available right now?"**. The answer depends on which MCP servers are enabled, which tool categories are configured, and which plugins are installed — all of which vary per user. Butler can introspect itself and give you the real answer:
-
-> **You:** Show me what you can do. Group your available tools by category (memory, scheduling, file operations, MCP servers, etc.), give me a count for each category, and a one-line description of what each category lets me do. Keep it tight and readable — I want to quickly understand your full capability set.
-
-The agent walks its own tool registry, groups tools by category, and returns a summary table:
-
-![Agent returning a full tool capability summary grouped into 16 categories: Memory & Knowledge (9), Knowledge Graph MCP (2), Scheduling & Reminders (6), Tasks (8), File Operations (11), Shell & Execution (5), Web & Browser (5), Agents (7), Prompt Optimization (7), Journal & Health (5), Finance & Expenses (4), Contacts & People (6), Places & Transit (7), Voice & Media (7), Habits Market & Misc (8), Instructions & MCP Gateway (5) — total ~105 tools](/screenshots/getting-started/gs-05-introspect-tools.png)
-
-**This screenshot is worth studying.** A default AI Butler install has **~105 tools across 16 categories** — memory, knowledge graph, scheduling, tasks, files, shell, browser, agents, prompt optimization (via the MCP server we'll cover next), journaling, finance, contacts, places, voice, habits, and instructions. Every tool is capability-gated, every call is audit-logged, and every category is documented.
-
-The fastest way to understand AI Butler's full surface isn't to read the docs — it's to install it, run this exact question, and watch the agent enumerate its own capabilities. The answer is always correct because it's coming from the live tool registry, not a marketing page.
-
-## What these five conversations prove
+## Why this matters
 
 | What you didn't have to do | Why it matters |
 |---|---|
-| **Name any tool or API.** You said "remember this", "search your memory", "schedule a briefing", "explore my files", "show me what you can do." The agent picked the right tool(s) from a ~105-item registry every single time. | Natural language is the interface. Learning APIs is optional, not required. |
-| **Reset between conversations.** Scenario 2 opened a brand-new chat and the agent still remembered you from scenario 1. | Memory is persistent, durable, and session-independent — not a sliding context window. |
-| **Learn cron syntax.** Scenario 3 took *"every weekday at 8am"* and turned it into `0 8 * * 1-5` plus a schedule ID. | Automation is one paragraph of plain English. |
-| **Leave the chat.** Scenarios 4 and 5 used real-world data (your filesystem, the agent's own tool registry) inside the same conversation. | Everything useful happens in one place. |
-| **Configure anything.** This entire section worked against a default install with the default config. | The out-of-the-box experience *is* the product. |
-
-Everything you just saw is already enabled in your install. Nothing in these conversations required editing `config.yaml`, installing additional plugins, or running extra commands — they all work against a fresh `./aibutler run`.
+| **Name a tool or API.** You said "remember this", "search your memory", "schedule a briefing", "explore my files", "show me what you can do." | Natural language is the interface; tool names are optional. |
+| **Carry context across chats.** The second scenario opened a fresh session and still recalled the profile. | Memory is persistent in SQLite, not limited to a context window. |
+| **Write cron syntax.** "Every weekday at 8am" became `0 8 * * 1-5`. | Automation is described in plain English. |
+| **Leave the chat.** File and tool introspection examples run inside the same conversation. | Useful work happens in one place. |
+| **Install a stack.** One signed binary, embedded SQLite, local Ollama optional. | No Postgres, Redis, Docker, or cloud account required for the default path. |
 
 ## Bonus — Dark mode
 
-Click the ☾ button top-right (or set Theme → Dark in Settings) and everything re-themes:
+Click the ☾ button top-right (or set Theme → Dark in Settings) and everything
+re-themes:
 
-![AI Butler Home dashboard in dark mode](/screenshots/07-home-dark-mode.png)
+![AI Butler Home dashboard in dark mode with the same four live tiles and four Quick Actions on a dark background](/screenshots/07-home-dark-mode.png)
 
-All panels, tiles, pills, chat bubbles, and the welcome screen have hand-tuned dark variants. System preference detection, manual override, persisted in localStorage.
+All panels, tiles, pills, chat bubbles, and the welcome screen have dark
+variants. System preference detection is on by default; manual override
+persists in localStorage.
 
 ## On mobile
 
-AI Butler's web UI is fully responsive. On narrow viewports the sidebar collapses into a hamburger drawer:
+![AI Butler mobile view at a 390x844 viewport: hamburger header, centered welcome heading, and vertically stacked starter prompt cards](/screenshots/09-mobile-welcome.png)
 
-| Welcome screen | Drawer open |
-|---|---|
-| ![AI Butler mobile view of welcome screen](/screenshots/09-mobile-welcome.png) | ![AI Butler mobile view with sidebar drawer open](/screenshots/10-mobile-drawer.png) |
+The web UI is responsive. On narrow viewports the sidebar collapses into a
+hamburger drawer:
 
-Access it from your phone by enabling LAN mode (beta) or just navigating to `http://your-machine-ip:3377` — the UI works great over a LAN.
+![AI Butler mobile view with the sidebar drawer open showing all seven navigation items and the v0.9.0 footer over a dimmed backdrop](/screenshots/10-mobile-drawer.png)
+
+The layout works down to phone widths. For remote access, keep the default
+loopback bind and use an SSH tunnel/reverse proxy (or configure a bind address
+and authentication for LAN/internet deployments — see
+[Web Chat](/channels/webchat/) and [Security](/security/model/)).
 
 ## What just happened
 
-In 5 steps you got:
+In a few steps you got:
 
-- A **single-binary AI agent runtime** running on your own machine
-- A **long-term memory** system using FTS5 + knowledge graph + vector embeddings
-- A **clean dashboard UI** with live stats, cost tracking, and a 7-panel sidebar
-- **Zero external dependencies** — no Docker, no database server, no cloud account required
-- **Apache 2.0 licensed** — fork it, ship it, build on it
-
-Total install time: ~3 minutes. Total binary size: ~18 MB. Cost to run: ~$0.001 per message (Claude Haiku) down to **$0** (Ollama, local models, totally offline).
+- a **signed, user-local binary** (no sudo) with a verified release path,
+- a **loopback WebChat** protected by the per-run handoff session cookie and
+  Host guard,
+- **first-run onboarding** with local model provisioning or an optional
+  encrypted-vault cloud key,
+- **long-term memory** using SQLite FTS5 + a knowledge graph + vector
+  embeddings,
+- a **seven-panel dashboard** with live memories, missions, and local-vs-API
+  cost framing,
+- optional **login auto-start** (`aibutler service install`) and **verified
+  self-update with rollback** (`aibutler update`),
+- **Apache 2.0 licensed** — self-hosted, single Go binary, zero CGO.
 
 ## What's next
 
-Now that AI Butler is running, here's where to go next:
-
-- **[Choose Your AI →](/getting-started/choose-your-ai/)** — Compare Claude, GPT, Gemini, Ollama, and local options. Understand costs and trade-offs.
-- **[Memory →](/features/memory/)** — Learn how the knowledge graph + FTS + vector search work together. Master memory commands.
-- **[Scheduling →](/features/scheduling/)** — Set up "every weekday at 8am, brief me" in one sentence. Natural language → cron.
-- **[Connect a Channel →](/channels/overview/)** — Telegram, Slack, Discord, WhatsApp, Teams, and 7 more. Same memory, every platform.
-- **[Security Model →](/security/model/)** — Understand the capability engine, RBAC, plugin sandbox, and audit trail.
-- **[Deploy →](/deploy/docker/)** — Docker, Kubernetes (Helm), systemd, Raspberry Pi — pick your target.
+- **[Installation](/getting-started/installation/)** — manual verification,
+  Docker bundle (`aibutler up --docker`), auto-start, and updates
+- **[Choose Your AI](/getting-started/choose-your-ai/)** — Claude, GPT,
+  Gemini, Ollama, and local options
+- **[Memory](/features/memory/)** — how the knowledge graph, FTS, and vector
+  search work together
+- **[Scheduling](/features/scheduling/)** — natural language → cron
+- **[Connect a Channel](/channels/overview/)** — Telegram, Slack, Discord,
+  WhatsApp, and more
+- **[Security Model](/security/model/)** — capability engine, local auth,
+  RBAC, plugin sandbox, audit trail
+- **[Deploy](/deploy/docker/)** — Docker, Kubernetes, systemd, Raspberry Pi
 
 ## Troubleshooting
 
-**"AI provider connected: Ollama" but no Ollama is running?**
-AI Butler auto-detects any OpenAI-compatible local endpoint on `127.0.0.1:11434`. If you don't have Ollama installed, set an API key for a cloud provider instead: `./aibutler vault set anthropic_api_key sk-ant-...`.
+**`http://localhost:3377` returns `401 Unauthorized`.**
+Open the handoff link printed by `aibutler up` (or `aibutler status`); it
+exchanges the per-run code for the session cookie.
 
-**Port 3377 already in use?**
-Edit `~/.aibutler/config.yaml` and change `configurations.web.port` to a free port.
+**"Model not ready yet" in onboarding.**
+If Ollama is still starting/downloading, wait and click **Check again**, or
+paste an Anthropic/OpenAI API key in the optional field and click **Save key**.
+`aibutler doctor` reports Ollama reachability and runtime details.
 
-**Chat doesn't respond and the connection pill says "connecting"?**
-Check the terminal where `aibutler run` is running — model-side errors appear there. Most common cause is an invalid API key. Run `./aibutler vault get anthropic_api_key` to confirm it's stored.
+**Port 3377 is in use.**
+`aibutler up` automatically tries the next free port by default. Pass
+`--port <n>` to choose one, or `aibutler stop` / `aibutler status`.
+
+**Chat replies mention a provider error.**
+Check the log at `~/.aibutler/aibutler.log` (or `aibutler doctor`). Cloud
+provider errors are usually an invalid/expired key; inspect with
+`aibutler vault get anthropic_api_key` (or re-enter it in onboarding) or use
+the local model path.
 
 **Something else?**
-[Open an issue](https://github.com/LumabyteCo/aibutler/issues) with the output of `aibutler version` and `aibutler integrity`. We read every one.
-
----
-
-Ready for the full feature walkthrough? [Read the introduction →](/getting-started/introduction/)
+[Open an issue](https://github.com/LumabyteCo/aibutler/issues) with the output
+of `aibutler version` and `aibutler doctor`. We read every one.

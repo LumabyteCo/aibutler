@@ -75,7 +75,7 @@ runtime metadata are written `0600` with atomic temp-file + rename.
 
 ```json
 {
-  "version": "0.8.0",
+  "version": "0.9.0",
   "instance_id": "<64 hex>",
   "pid": 12345,
   "bind": "127.0.0.1",

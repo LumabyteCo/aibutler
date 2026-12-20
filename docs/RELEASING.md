@@ -14,8 +14,9 @@ AI Butler follows [Semantic Versioning](https://semver.org/):
 - **Patch** (`0.X.Y`) — fixes only.
 
 The version reported by `aibutler version` is
-`internal/cli/app.go` → `const Version`. GoReleaser overrides it at build
-time with `-ldflags -X ...internal/cli.Version={{.Version}}`.
+`internal/cli/app.go` → `var Version`. GoReleaser, Docker, and local builds
+can override it at build time with `-ldflags -X ...internal/cli.Version={{.Version}}`
+(the source value is bumped in the release PR for source builds).
 
 Published tags are immutable. Never move or reuse a published tag; cut a new
 patch release instead.
