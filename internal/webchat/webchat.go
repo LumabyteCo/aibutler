@@ -41,6 +41,11 @@ type Config struct {
 	// exchange /auth/handoff?code=<token> for an HttpOnly SameSite=Strict
 	// cookie before accessing WebChat routes.
 	HandoffToken string
+	// LoopbackOnlyHosts enforces the loopback Host-header guard and
+	// loopback WebSocket origin patterns even when BindAddress is not a
+	// loopback address (e.g. a container bound 0.0.0.0 but published only
+	// on 127.0.0.1 by Docker/Compose).
+	LoopbackOnlyHosts bool
 }
 
 // DefaultConfig returns sensible defaults.
@@ -164,7 +169,9 @@ func (a *Adapter) Start(_ context.Context, handler channel.MessageHandler) error
 	if a.handoffToken != "" {
 		root = a.requireLocalSession(root)
 	}
-	root = hostGuard(a.cfg.BindAddress, root)
+	if IsLoopbackBind(a.cfg.BindAddress) || a.cfg.LoopbackOnlyHosts {
+		root = hostGuard(a.cfg.BindAddress, root)
+	}
 	if a.instanceID != "" {
 		root = withInstanceHeader(a.instanceID, root)
 	}
@@ -306,9 +313,6 @@ func withInstanceHeader(id string, next http.Handler) http.Handler {
 // against the local WebChat listener. Non-loopback binds keep their existing
 // behaviour because they are intentionally reachable under arbitrary hosts.
 func hostGuard(bind string, next http.Handler) http.Handler {
-	if !IsLoopbackBind(bind) {
-		return next
-	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := hostOnly(r.Host)
 		if host == "" || !isAllowedLoopbackHost(host, bind) {
@@ -435,7 +439,7 @@ func (a *Adapter) handleIndex(w http.ResponseWriter, r *http.Request) {
 // Origin header, so tightening this only blocks genuinely cross-origin
 // browser pages; CLI and agent WebSocket clients are unaffected.
 func (a *Adapter) wsAcceptOptions() *websocket.AcceptOptions {
-	if !IsLoopbackBind(a.cfg.BindAddress) {
+	if !IsLoopbackBind(a.cfg.BindAddress) && !a.cfg.LoopbackOnlyHosts {
 		// Non-loopback: keep nhooyr's default same-host check. The CORS
 		// middleware in internet.go handles public deployments.
 		return &websocket.AcceptOptions{}

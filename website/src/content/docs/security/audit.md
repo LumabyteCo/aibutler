@@ -45,7 +45,7 @@ The audit was **not** an external third-party penetration test — that's planne
 | Total findings | 74 |
 | Fixed | 70 |
 | Acceptable (documented) | 4 |
-| Tests at audit completion | 1,586 (current: 2,396) |
+| Tests at audit completion | 1,586 (current: 2,402) |
 | Zero CVEs introduced | ✓ |
 
 ## The 4 Acceptable Findings
@@ -72,7 +72,7 @@ The last verification pass confirmed:
 
 > **Code quality: CLEAN.** Zero compile-time-only refs, zero enforcement gaps, zero vet warnings, zero test failures. The codebase is ready for open-source publication.
 
-The suite has kept growing since: **2,396 tests currently pass race-free across 147 Go packages**, and `govulncheck` runs clean on every CI push.
+The suite has kept growing since: **2,402 tests currently pass race-free across 147 Go packages**, and `govulncheck` runs clean on every CI push.
 
 ## What's Next
 

@@ -427,9 +427,21 @@ func TestReleaseWorkflowSignsAndAttests(t *testing.T) {
 		"actions/attest-build-provenance@v4.2.2",
 		"https://github.com/LumabyteCo/aibutler/.github/workflows/release.yml@refs/tags/${TAG}",
 		"Require release tag ref",
+		"Build & sign Docker image",
+		"docker/build-push-action@v7",
+		"cosign sign --yes",
 	} {
 		if !strings.Contains(wf, want) {
 			t.Errorf("release.yml missing %q", want)
+		}
+	}
+	dockerfile, err := os.ReadFile("../Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"ARG VERSION=", "internal/cli.Version=${VERSION}", "AIBUTLER_WEB_BIND=0.0.0.0", "AIBUTLER_LOCAL_AUTH=1"} {
+		if !strings.Contains(string(dockerfile), want) {
+			t.Errorf("Dockerfile missing %q", want)
 		}
 	}
 }
