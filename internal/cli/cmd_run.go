@@ -240,7 +240,7 @@ func CmdRun(app *App, _ []string, w io.Writer) error {
 	if app.webChatAdapter != nil && app.webChatAdapter.Port() > 0 {
 		bind := app.Config.Configurations.Web.BindAddress
 		handoffToken := ""
-		if webchat.IsLoopbackBind(bind) {
+		if webchat.IsLoopbackBind(bind) || envTruthy("AIBUTLER_LOCAL_AUTH") {
 			handoffToken = app.handoffToken
 		}
 		ollamaPID, _ := strconv.Atoi(strings.TrimSpace(os.Getenv("AIBUTLER_OLLAMA_PID")))

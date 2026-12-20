@@ -106,6 +106,11 @@ go mod tidy -diff
   tag ref (`gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z`).
 - Releases are created as **drafts** for asset/SBOM/signature/attestation
   review before publishing.
+- **Container image.** The release workflow also builds multi-arch
+  (`linux/amd64`, `linux/arm64`) `ghcr.io/lumabyteco/aibutler` images with the
+  release version baked in, pushes version/tag/`latest`, and signs the image
+  digest with keyless cosign (verify with `cosign verify
+  ghcr.io/lumabyteco/aibutler:<version>` against the tag workflow identity).
 - **One-line installer.** `https://get.aibutler.dev` serves
   `website/public/install.sh` (and `/install.ps1` for Windows) through a Vercel
   host-specific root redirect to `/install.sh`. The installers verify the cosign signature on

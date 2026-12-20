@@ -279,6 +279,15 @@ func DefaultDataDir() string {
 	return filepath.Join(home, ".aibutler")
 }
 
+func envTruthy(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
 // ConfigPath resolves config file path: $AIBUTLER_CONFIG > dataDir/config.yaml.
 func ConfigPath(dataDir string) string {
 	if p := os.Getenv("AIBUTLER_CONFIG"); p != "" {
@@ -323,6 +332,16 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 		cfg = config.Default()
 	}
 	cfg.Resolve()
+	// Optional container/operator overrides. AIBUTLER_WEB_BIND lets the
+	// Docker image listen on 0.0.0.0 while loopback remains the default.
+	if raw := strings.TrimSpace(os.Getenv("AIBUTLER_WEB_BIND")); raw != "" {
+		cfg.Configurations.Web.BindAddress = raw
+	}
+	if raw := strings.TrimSpace(os.Getenv("AIBUTLER_WEB_PORT")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 65535 {
+			cfg.Configurations.Web.Port = n
+		}
+	}
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("config validation: %w", err)
 	}
@@ -356,10 +375,15 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 		log.Printf("WARNING: database integrity check failed: %v", err)
 	}
 
-	// 3. Initialize vault.
-	v, err := vault.New(vault.Config{
-		VaultDir: filepath.Join(dataDir, "vault"),
-	})
+	// 3. Initialize vault. AIBUTLER_VAULT_PASSPHRASE opts into the encrypted
+	// file backend (used by the Docker bundle so onboarding API keys persist
+	// in the mounted /data volume across container restarts).
+	vaultCfg := vault.Config{VaultDir: filepath.Join(dataDir, "vault")}
+	if pass := os.Getenv("AIBUTLER_VAULT_PASSPHRASE"); pass != "" {
+		vaultCfg.ForceFile = true
+		vaultCfg.Passphrase = pass
+	}
+	v, err := vault.New(vaultCfg)
 	if err != nil {
 		database.Close()
 		return nil, fmt.Errorf("init vault: %w", err)
@@ -600,19 +624,21 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 			}
 			autoPort := strings.EqualFold(os.Getenv("AIBUTLER_AUTO_PORT"), "1") || strings.EqualFold(os.Getenv("AIBUTLER_AUTO_PORT"), "true")
 			bindAddress := cfg.Configurations.Web.BindAddress
+			localAuthForced := envTruthy("AIBUTLER_LOCAL_AUTH")
 			handoffToken := ""
-			if webchat.IsLoopbackBind(bindAddress) {
+			if webchat.IsLoopbackBind(bindAddress) || localAuthForced {
 				handoffToken = app.handoffToken
 			}
 			webCfg := webchat.Config{
-				Port:          webPort,
-				BindAddress:   bindAddress,
-				MaxUploadSize: cfg.Configurations.Web.MaxUploadSize * 1024 * 1024,
-				Pipeline:      app.MediaPipeline,
-				AutoPort:      autoPort,
-				InstanceID:    app.instanceID,
-				HandoffToken:  handoffToken,
-				Version:       Version,
+				Port:              webPort,
+				BindAddress:       bindAddress,
+				MaxUploadSize:     cfg.Configurations.Web.MaxUploadSize * 1024 * 1024,
+				Pipeline:          app.MediaPipeline,
+				AutoPort:          autoPort,
+				InstanceID:        app.instanceID,
+				HandoffToken:      handoffToken,
+				Version:           Version,
+				LoopbackOnlyHosts: webchat.IsLoopbackBind(bindAddress) || envTruthy("AIBUTLER_LOOPBACK_HOSTS_ONLY"),
 			}
 			wa := webchat.New(webCfg)
 			wa.SetNotificationStore(app.Notifications)

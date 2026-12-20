@@ -173,6 +173,12 @@ Optional but recommended when touching security-sensitive code:
    - verify build provenance for a downloaded archive:
      `gh attestation verify aibutler_0.9.0_linux_amd64.tar.gz --repo LumabyteCo/aibutler`
      (or pass the downloaded file path);
+   - confirm the **Build & sign Docker image** job pushed
+     `ghcr.io/lumabyteco/aibutler:0.9.0`, `:v0.9.0`, and `:latest` for
+     `linux/amd64`/`linux/arm64` and signed the digest with keyless cosign
+     (`cosign verify ghcr.io/lumabyteco/aibutler:0.9.0 --certificate-identity
+     "https://github.com/LumabyteCo/aibutler/.github/workflows/release.yml@refs/tags/v0.9.0"
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com`);
    - there is exactly one `*_sbom.cdx.json` per archive, valid JSON with `bomFormat: CycloneDX` and the generator's actual `specVersion` (do not hard-code a spec version in docs without checking the artifact);
    - the release notes link to `CHANGELOG.md` and accurately describe the
      changes;

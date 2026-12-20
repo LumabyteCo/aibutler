@@ -42,6 +42,12 @@ type State struct {
 	OllamaURL     string    `json:"ollama_url,omitempty"`
 	OllamaPID     int       `json:"ollama_pid,omitempty"`
 	OllamaManaged bool      `json:"ollama_managed,omitempty"`
+	// Docker is true when this instance is managed through the optional
+	// Docker Compose bundle (`aibutler up --docker`). PID is 0 in that case;
+	// stop uses ComposeFile/ComposeProject instead of signaling a PID.
+	Docker         bool   `json:"docker,omitempty"`
+	ComposeFile    string `json:"compose_file,omitempty"`
+	ComposeProject string `json:"compose_project,omitempty"`
 }
 
 // StatePath returns the instance state path for a data directory.

@@ -19,15 +19,15 @@ func TestParseUpOptions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse defaults: %v", err)
 	}
-	if !opts.autoPort || opts.port != 0 || opts.noOpen {
+	if !opts.autoPort || opts.port != 0 || opts.noOpen || opts.docker {
 		t.Errorf("defaults = %+v", opts)
 	}
 
-	opts, err = parseUpOptions([]string{"--port", "3400", "--no-open", "--model", "custom:1b", "--no-models"})
+	opts, err = parseUpOptions([]string{"--port", "3400", "--no-open", "--model", "custom:1b", "--no-models", "--docker"})
 	if err != nil {
 		t.Fatalf("parse explicit: %v", err)
 	}
-	if opts.autoPort || opts.port != 3400 || !opts.noOpen || opts.model != "custom:1b" || !opts.noModels {
+	if opts.autoPort || opts.port != 3400 || !opts.noOpen || opts.model != "custom:1b" || !opts.noModels || !opts.docker {
 		t.Errorf("explicit = %+v", opts)
 	}
 

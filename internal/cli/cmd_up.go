@@ -30,6 +30,7 @@ type upOptions struct {
 	explicitPort bool
 	model        string
 	noModels     bool
+	docker       bool
 }
 
 func parseUpOptions(args []string) (upOptions, error) {
@@ -39,10 +40,11 @@ func parseUpOptions(args []string) (upOptions, error) {
 	noOpen := fs.Bool("no-open", false, "do not open a browser")
 	model := fs.String("model", "", "local chat model to provision (default llama3.2:3b)")
 	noModels := fs.Bool("no-models", false, "skip Ollama detection and model provisioning")
+	docker := fs.Bool("docker", false, "run AI Butler as a Docker Compose bundle instead of the native binary")
 	if err := fs.Parse(args); err != nil {
 		return upOptions{}, err
 	}
-	opts := upOptions{autoPort: true, noOpen: *noOpen, model: strings.TrimSpace(*model), noModels: *noModels}
+	opts := upOptions{autoPort: true, noOpen: *noOpen, model: strings.TrimSpace(*model), noModels: *noModels, docker: *docker}
 	spec := strings.TrimSpace(strings.ToLower(*portSpec))
 	if spec == "" || spec == "auto" {
 		return opts, nil
@@ -90,15 +92,32 @@ func CmdUp(dataDir string, args []string, w io.Writer) error {
 
 	if st, err := instance.ReadState(dataDir); err == nil {
 		if herr := instance.CheckHealth(context.Background(), st.URL, st.InstanceID, 2*time.Second); herr == nil {
-			fmt.Fprintf(w, "AI Butler is already running (PID %d, v%s).\nWebChat: %s\n", st.PID, st.Version, instance.HandoffURL(st))
+			if st.Docker != opts.docker {
+				running := "native"
+				if st.Docker {
+					running = "Docker"
+				}
+				return fmt.Errorf("AI Butler is already running (%s, port %d). Stop it with `aibutler stop` before starting with a different mode.", running, st.Port)
+			}
+			if st.Docker {
+				fmt.Fprintf(w, "AI Butler is already running in Docker (v%s).\nWebChat: %s\n", st.Version, instance.HandoffURL(st))
+			} else {
+				fmt.Fprintf(w, "AI Butler is already running (PID %d, v%s).\nWebChat: %s\n", st.PID, st.Version, instance.HandoffURL(st))
+			}
 			if err := openBrowser(instance.HandoffURL(st), opts.noOpen, w); err != nil {
 				fmt.Fprintf(w, "Could not open browser automatically: %v\n", err)
 			}
 			return nil
 		}
+		if st.Docker {
+			stopDockerInstance(st, w)
+		}
 		// Stale state from a dead/unresponsive process: let the child take
 		// over; CmdRun's lock acquisition handles stale locks.
 		_ = instance.RemoveState(dataDir)
+	}
+	if opts.docker {
+		return cmdUpDocker(dataDir, opts, w)
 	}
 
 	// Fresh data dir (no config): detect/start Ollama, pull pinned models, and
@@ -238,6 +257,11 @@ func CmdStatus(dataDir string, _ []string, w io.Writer) error {
 		fmt.Fprintf(w, "AI Butler is not responding (stale state: PID %d, port %d). Run `aibutler stop` or `aibutler up`.\n", st.PID, st.Port)
 		return nil
 	}
+	if st.Docker {
+		fmt.Fprintf(w, "AI Butler is running (Docker)\n  Version: %s\n  URL: %s\n  Handoff: %s\n  Compose: %s\n",
+			st.Version, st.URL, instance.HandoffURL(st), st.ComposeFile)
+		return nil
+	}
 	fmt.Fprintf(w, "AI Butler is running\n  Version: %s\n  PID: %d\n  URL: %s\n  Handoff: %s\n  Log: %s\n",
 		st.Version, st.PID, st.URL, instance.HandoffURL(st), instance.LogPath(dataDir))
 	return nil
@@ -252,6 +276,15 @@ func CmdStop(dataDir string, _ []string, w io.Writer) error {
 			return nil
 		}
 		return err
+	}
+	if st.Docker {
+		if err := stopDockerInstance(st, w); err != nil {
+			return err
+		}
+		_ = instance.RemoveState(dataDir)
+		_ = os.Remove(instance.LockPath(dataDir))
+		fmt.Fprintln(w, "AI Butler (Docker) stopped.")
+		return nil
 	}
 	if !instance.ProcessAlive(st.PID) || instance.LockOwner(dataDir) != st.PID {
 		stopManagedOllamaFromState(st, w)

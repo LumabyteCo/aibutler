@@ -1,9 +1,8 @@
 # `aibutler up` — One-command bootstrap design
 
 Status: foundation, local model provisioning, default-on local auth, browser
-onboarding, the signed `get.aibutler.dev` installer, and user-level service
-auto-start/self-update implemented. Later work adds the optional Docker
-compose bundle.
+onboarding, the signed `get.aibutler.dev` installer, user-level service
+auto-start/self-update, and the optional Docker Compose bundle implemented.
 
 ## Goal
 
@@ -22,7 +21,7 @@ opens the browser.
 ## Command contract
 
 ```
-aibutler up [--port auto|3377] [--no-open] [--model <name>] [--no-models]
+aibutler up [--port auto|3377] [--no-open] [--model <name>] [--no-models] [--docker]
 aibutler status
 aibutler stop
 aibutler doctor
@@ -50,6 +49,11 @@ Environment overrides (read by `aibutler run`/`Bootstrap`, set by `up`):
 | `AIBUTLER_NO_OLLAMA_DOWNLOAD=1` | Disable automatic Ollama release download on a clean machine (fail with the manual-install hint instead). |
 | `AIBUTLER_OLLAMA_URL=<url>` | Ollama endpoint used by the instance (recorded in state for `doctor`/reuse). |
 | `AIBUTLER_OLLAMA_PID=<pid>` / `AIBUTLER_OLLAMA_MANAGED=1` | Managed Ollama child started by `up`; `stop` terminates only managed instances. |
+| `AIBUTLER_WEB_BIND=<addr>` | Override `configurations.web.bind_address` at runtime (the Docker image sets `0.0.0.0`). |
+| `AIBUTLER_LOCAL_AUTH=1` | Force local-session handoff auth even on a non-loopback bind (used by the Docker bundle; the image sets this). |
+| `AIBUTLER_LOOPBACK_HOSTS_ONLY=1` | Enforce loopback Host/WebSocket-origin checks even on a non-loopback bind (Docker bundle published only on `127.0.0.1`). |
+| `AIBUTLER_VAULT_PASSPHRASE=<secret>` | Use the encrypted file vault instead of the env fallback (Docker bundle persists this in a `0600` host file and injects it via Compose interpolation so onboarding keys survive container restarts). |
+| `AIBUTLER_DOCKER_IMAGE=<image>` | Override the image used by `up --docker` (default `ghcr.io/lumabyteco/aibutler:<version>` or `:latest` for dev builds). |
 
 `up` re-executes the same binary with `run` in a detached child process,
 redirecting child output to `<dataDir>/aibutler.log`. It waits for
@@ -81,9 +85,16 @@ runtime metadata are written `0600` with atomic temp-file + rename.
   "started_at": "2026-12-19T12:00:00Z",
   "ollama_url": "http://127.0.0.1:11434",
   "ollama_pid": 12346,
-  "ollama_managed": false
+  "ollama_managed": false,
+  "docker": false,
+  "compose_file": "",
+  "compose_project": ""
 }
 ```
+
+Docker instances add `"docker": true`, `compose_file`, and `compose_project`;
+`PID` is omitted/0 and `stop` runs `docker compose -p <project> -f <file> down`
+instead of signaling a PID.
 
 The instance identity is also emitted as `X-Aibutler-Instance` on WebChat
 responses. `instance.CheckHealth` requires status 200 **and** a matching
@@ -157,6 +168,47 @@ with an actionable error. When `cosign` is absent it downloads pinned cosign
 `--check` only reports current vs latest and downloads no release assets.
 After a successful update, restart a running instance with
 `aibutler stop && aibutler up` or `aibutler service restart`.
+
+## Optional Docker Compose bundle (`up --docker`)
+
+Docker is optional and never required for the default path; native binary
+remains the default. `aibutler up --docker` requires `docker` with Compose v2
+and otherwise fails with an actionable error (no fallback to sudo).
+
+- Writes a self-contained bundle to `<dataDir>/docker/docker-compose.yml`
+  (`0600`; no per-run secrets in the file): one `aibutler` service using
+  `ghcr.io/lumabyteco/aibutler:<version>` (or `AIBUTLER_DOCKER_IMAGE`), loopback
+  port mapping `127.0.0.1:<port>:3377`, named volume `aibutler-data` mounted at
+  `/data`, and `restart: unless-stopped`.
+- Compose project name is stable per data directory (`aibutler-<8 hex of
+  sha256(abs dataDir)>`) so multiple data dirs do not collide.
+- Generates a per-run instance ID + handoff token and (on first use) a random
+  vault passphrase stored `0600` at `<dataDir>/docker/vault.passphrase`. The
+  values are passed to Compose via environment interpolation
+  (`AIBUTLER_INSTANCE_ID`, `AIBUTLER_HANDOFF_TOKEN`,
+  `AIBUTLER_VAULT_PASSPHRASE`, `AIBUTLER_PORT`, `AIBUTLER_DOCKER_IMAGE`) and
+  never written to the Compose file.
+- Container env sets `AIBUTLER_DATA=/data`, `AIBUTLER_WEB_BIND=0.0.0.0`,
+  `AIBUTLER_LOCAL_AUTH=1`, and `AIBUTLER_LOOPBACK_HOSTS_ONLY=1` — so the
+  server listens for Docker port-forwarding, requires the handoff session
+  cookie, and still rejects non-loopback Host headers/WS origins because the
+  host port is published only on `127.0.0.1`.
+- Waits (up to 90s) for `/healthz` with the matching `X-Aibutler-Instance`
+  header, writes the host `instance.json` with Docker metadata, prints/opens
+  the handoff URL, and `aibutler stop` runs `docker compose ... down`.
+  `docker compose up` failure/timeout prints recent container logs.
+- Browser onboarding runs inside the container; the encrypted file vault
+  persists API keys in the `/data` volume across restarts. Local Ollama is not
+  bundled in this optional path (cloud provider via onboarding, or configure a
+  local Ollama endpoint/config separately); model provisioning stays on the
+  native `up` path.
+
+The Docker image is built in the release workflow for `linux/amd64` and
+`linux/arm64` with the release version baked in, tagged with the version and
+`latest`, pushed to `ghcr.io/lumabyteco/aibutler`, and signed with keyless
+cosign. Plain `docker run` sets `AIBUTLER_WEB_BIND=0.0.0.0` and
+`AIBUTLER_LOCAL_AUTH=1` by default, so the handoff link is printed in
+`docker logs` (use the mapped host port).
 
 ## Signed release installer (`get.aibutler.dev`)
 
@@ -357,5 +409,5 @@ Implemented for fresh data dirs (no `config.yaml`):
 
 ## Out of scope for this phase
 
-Optional Docker compose bundle and the fresh-VM test matrix (tracked in the
+The fresh-VM test matrix and final docs/screenshot retake (tracked in the
 v0.9.0 build order).
