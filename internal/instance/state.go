@@ -31,14 +31,17 @@ const (
 // State describes one running AI Butler instance. It is written 0600 in the
 // 0700 data directory after the WebChat listener is bound.
 type State struct {
-	Version      string    `json:"version"`
-	InstanceID   string    `json:"instance_id"`
-	PID          int       `json:"pid"`
-	Bind         string    `json:"bind"`
-	Port         int       `json:"port"`
-	URL          string    `json:"url"`
-	HandoffToken string    `json:"handoff_token,omitempty"`
-	StartedAt    time.Time `json:"started_at"`
+	Version       string    `json:"version"`
+	InstanceID    string    `json:"instance_id"`
+	PID           int       `json:"pid"`
+	Bind          string    `json:"bind"`
+	Port          int       `json:"port"`
+	URL           string    `json:"url"`
+	HandoffToken  string    `json:"handoff_token,omitempty"`
+	StartedAt     time.Time `json:"started_at"`
+	OllamaURL     string    `json:"ollama_url,omitempty"`
+	OllamaPID     int       `json:"ollama_pid,omitempty"`
+	OllamaManaged bool      `json:"ollama_managed,omitempty"`
 }
 
 // StatePath returns the instance state path for a data directory.

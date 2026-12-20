@@ -1,8 +1,9 @@
 # `aibutler up` — One-command bootstrap design
 
-Status: design + foundation implementation (PR 1). Later PRs add managed
-Ollama/model provisioning, the signed `get.aibutler.dev` installer, browser
-onboarding, and the optional Docker bundle.
+Status: PR 1 foundation + PR 2 local model provisioning implemented.
+Later PRs add the signed `get.aibutler.dev` installer, default-on auth
+enforcement + browser onboarding, service auto-start, and the optional Docker
+bundle.
 
 ## Goal
 
@@ -21,7 +22,7 @@ opens the browser.
 ## Command contract
 
 ```
-aibutler up [--port auto|3377] [--no-open]
+aibutler up [--port auto|3377] [--no-open] [--model <name>] [--no-models]
 aibutler status
 aibutler stop
 aibutler doctor
@@ -34,6 +35,8 @@ aibutler doctor
 | `--port auto` | `auto` | Prefer `web.port` (default 3377); if busy try the next free port up to 100 attempts; bind the first successful socket. |
 | `--port <n>` | — | Use a specific port; fail with a clear message if it is busy. |
 | `--no-open` | off | Never launch a browser; still print the clickable handoff URL. Browser launch is also skipped when stdout is not a TTY or when `SSH_CONNECTION` / `SSH_TTY` is set (prints an `ssh -L` tunnel hint instead). |
+| `--model <name>` | installed-first, else `qwen3.5:2b-q8_0` | Local chat model to try first on a fresh data dir (custom models are unpinned; the curated fallback catalog is tried next). |
+| `--no-models` | off | Skip Ollama detection/provisioning and config bootstrap (use an existing config or cloud provider). |
 
 Environment overrides (read by `aibutler run`/`Bootstrap`, set by `up`):
 
@@ -44,6 +47,8 @@ Environment overrides (read by `aibutler run`/`Bootstrap`, set by `up`):
 | `AIBUTLER_WEB_PORT=<n>` | Explicit WebChat port override for this run (does not edit config). |
 | `AIBUTLER_INSTANCE_ID=<hex>` | Per-process instance identity returned in the `X-Aibutler-Instance` response header. |
 | `AIBUTLER_HANDOFF_TOKEN=<hex>` | Per-run browser handoff secret for the local WebChat session cookie. |
+| `AIBUTLER_OLLAMA_URL=<url>` | Ollama endpoint used by the instance (recorded in state for `doctor`/reuse). |
+| `AIBUTLER_OLLAMA_PID=<pid>` / `AIBUTLER_OLLAMA_MANAGED=1` | Managed Ollama child started by `up`; `stop` terminates only managed instances. |
 
 `up` re-executes the same binary with `run` in a detached child process,
 redirecting child output to `<dataDir>/aibutler.log`. It waits for
@@ -59,7 +64,7 @@ runtime metadata are written `0600` with atomic temp-file + rename.
 | `instance.json` | Running instance state (below). Removed on clean shutdown; stale files are detected by process/health checks. |
 | `instance.lock` | Atomic `O_CREATE\|O_EXCL` single-instance lock containing the owner PID. Stale locks are cleared only when the PID is gone. |
 | `aibutler.log` | Detached child stdout/stderr (redacted by the existing log writer). |
-| `config.yaml` | Optional user config; unchanged by `up` in PR 1 (defaults already select `webchat` and `agent_mode: auto`). |
+| `config.yaml` | Optional user config; created by `up` only when missing on a fresh data dir (auto mode, webchat, local chat/embedding models), never overwritten. |
 
 `instance.json` schema:
 
@@ -72,7 +77,10 @@ runtime metadata are written `0600` with atomic temp-file + rename.
   "port": 3377,
   "url": "http://127.0.0.1:3377/",
   "handoff_token": "<64 hex, per-run>",
-  "started_at": "2026-12-19T12:00:00Z"
+  "started_at": "2026-12-19T12:00:00Z",
+  "ollama_url": "http://127.0.0.1:11434",
+  "ollama_pid": 12346,
+  "ollama_managed": false
 }
 ```
 
@@ -126,27 +134,54 @@ for every launch is completed alongside the onboarding work.
   default; browser launch uses `exec` with a fixed command per OS (no shell
   interpolation, no `$BROWSER`).
 
-## Ollama lifecycle and model provisioning (follow-up PR)
+## Ollama lifecycle and model provisioning
 
-The full `up` will manage local inference without requiring Docker:
+Implemented for fresh data dirs (no `config.yaml`):
 
-- Detect an existing Ollama at `http://127.0.0.1:11434` (and config
-  `models.base_url`); reuse it and never stop/modify a daemon we did not
-  start.
-- If Ollama is absent, install/start a **user-level, loopback-only** managed
-  daemon on a per-instance free port (passed via `OLLAMA_HOST` and
-  `configurations.models.base_url`). Do not auto-install with `sudo` or an
-  unverified pipe; verify downloads and require consent.
-- Model tiers (curated, digest-pinned `model@sha256:…`):
-  - **light** (~2–3 GB, 8 GB RAM): `llama3.2:3b` + `nomic-embed-text:v1.5`
-  - **balanced**: a larger small model when RAM/disk allow; embeddings
-    always included
-  - Optional vision model on demand
-- Check RAM/disk, download with progress + resume, show size/license, and
-  keep the browser UI usable while provisioning; support `--provider` /
-  API-key fallback and `--no-models`.
-- No wildcard CORS (`OLLAMA_ORIGINS=*`), no LAN/internet bind, no
-  unauthenticated management API exposed.
+- **Reuse existing Ollama.** Probe `OLLAMA_HOST` or `http://127.0.0.1:11434`
+  (`/api/tags`). If reachable, reuse it and never stop or modify it.
+- **Managed user-level start.** If unreachable, locate `ollama` on `PATH` or
+  common install paths. Never auto-install or use `sudo` (the signed installer
+  PR owns installing Ollama). Start `ollama serve` detached on a free loopback
+  port (`11434`+), `OLLAMA_HOST=127.0.0.1:<port>`, log to
+  `<dataDir>/ollama.log`, and record PID/managed in `instance.json`; `stop`
+  terminates only the managed process. Missing binary gives an actionable
+  error and suggests `--no-models` + a cloud provider.
+- **Filtered model catalog (checked 2026-12-20).** Sourced from
+  `https://ollama.com/search?c=local&c=tools&s=8` and
+  `https://ollama.com/search?c=embedding&c=local`: local only (never cloud),
+  tools-capable for chat, download ≤ 4 GB for chat and ≤ 1 GB for embeddings.
+  Ordered chat fallbacks: `qwen3.5:2b-q8_0`, `qwen3:4b`, `llama3.2:3b`,
+  `lfm3:1.7b-q8_0`, `qwen3:1.7b`, `qwen2.5:3b`. Ordered embedding fallbacks:
+  `nomic-embed-text:v1.5`, `embeddinggemma-2:270m-q8_0-text`,
+  `mxbai-embed-large:latest`, `all-minilm:l6-v2`. A custom `--model` is
+  tried first, then the catalog (deduplicated).
+- **Digest pins.** Curated entries carry the full manifest SHA-256 (matching
+  the 12-char prefix on `ollama.com/library/<model>/tags`) and are verified
+  via `/api/tags` before/after pull; custom models are presence-checked only.
+- **Installed-first.** Any already-installed catalog candidate with a
+  matching digest is used immediately — no download, works offline.
+- **Fallback, not hard failure.** Pull errors (network/unsupported model),
+  digest drift, or missing tags are noted and the next candidate is tried.
+  If every pinned candidate fails but a candidate exists with a changed
+  upstream digest, it is used with an explicit “unpinned fallback” warning.
+  As a last resort any installed non-embedding model is used. Embedding
+  failure degrades gracefully: chat still works and vector memory waits for
+  an embedding model.
+- **Always launch.** If no chat model can be prepared at all (e.g., offline
+  first run with no models), `up` prints a warning and still starts the
+  app/UI without auto-config so the user can configure a provider in the
+  browser.
+- **Minimal config bootstrap.** Only when `config.yaml` does not exist:
+  write `0600` minimal YAML with `settings.model` /
+  `configurations.models.primary = ollama/<model>`,
+  `configurations.models.base_url = http://127.0.0.1:<port>`, embedding
+  config for the selected embedding model (omitted when none), `agent_mode:
+  auto`, `active_channels: [webchat]`, web bind `localhost:3377`. Existing
+  configs are never overwritten or modified by `up`.
+- **Not yet:** auto-install of Ollama, additional hardware tiers, model
+  download disk/RAM preflight, API-key/provider fallback wizard, and model
+  update management beyond digest pins.
 
 ## `status`, `stop`, `doctor`
 
