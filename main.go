@@ -104,6 +104,14 @@ func main() {
 		runWithApp(func(app *cli.App) error {
 			return cli.CmdGDPR(app, os.Args[2:], os.Stdout)
 		})
+	case "up":
+		runFunc(func() error { return cli.CmdUp(cli.DefaultDataDir(), os.Args[2:], os.Stdout) })
+	case "status":
+		runFunc(func() error { return cli.CmdStatus(cli.DefaultDataDir(), os.Args[2:], os.Stdout) })
+	case "stop":
+		runFunc(func() error { return cli.CmdStop(cli.DefaultDataDir(), os.Args[2:], os.Stdout) })
+	case "doctor":
+		runFunc(func() error { return cli.CmdDoctor(cli.DefaultDataDir(), os.Args[2:], os.Stdout) })
 	case "start", "run":
 		runDefault()
 	case "help", "-h", "--help":
@@ -119,6 +127,13 @@ func runDefault() {
 	runWithApp(func(app *cli.App) error {
 		return cli.CmdRun(app, nil, os.Stdout)
 	})
+}
+
+func runFunc(fn func() error) {
+	if err := fn(); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
 }
 
 func runWithApp(fn func(app *cli.App) error) {
@@ -147,6 +162,10 @@ func printUsage() {
 	fmt.Println(`AI Butler — Personal AI Agent Runtime
 
 Usage:
+  aibutler up                Start the local instance and open the browser
+  aibutler status            Show the running instance status
+  aibutler stop              Stop the running instance
+  aibutler doctor            Diagnostic checks (config, port, Ollama, instance)
   aibutler start             Start AI Butler (channels + scheduler)
   aibutler                   Same as 'start'
   aibutler setup            Show setup configuration

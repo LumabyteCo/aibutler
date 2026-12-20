@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -62,6 +63,7 @@ import (
 	gitpkg "github.com/LumabyteCo/aibutler/internal/git"
 	"github.com/LumabyteCo/aibutler/internal/health"
 	"github.com/LumabyteCo/aibutler/internal/hook"
+	"github.com/LumabyteCo/aibutler/internal/instance"
 	"github.com/LumabyteCo/aibutler/internal/instruction"
 	"github.com/LumabyteCo/aibutler/internal/iot"
 	"github.com/LumabyteCo/aibutler/internal/mcp"
@@ -258,6 +260,8 @@ type App struct {
 
 	configPath     string
 	dataDir        string
+	instanceID     string
+	handoffToken   string
 	webChatAdapter *webchat.Adapter // reference for mounting dashboard/setup handlers
 }
 
@@ -285,6 +289,17 @@ func ConfigPath(dataDir string) string {
 // Pass dbPath="" for default (dataDir/aibutler.db), or ":memory:" for tests.
 func Bootstrap(dataDir, dbPath string) (*App, error) {
 	app := &App{dataDir: dataDir}
+	app.instanceID = strings.TrimSpace(os.Getenv("AIBUTLER_INSTANCE_ID"))
+	if app.instanceID == "" {
+		if id, err := instance.NewToken(); err == nil {
+			app.instanceID = id
+		}
+	}
+	// Local-session handoff auth is enabled when `aibutler up` supplies a
+	// per-run handoff token (PR 1). Plain `aibutler run` keeps the legacy
+	// unauthenticated loopback flow until the onboarding PR flips the
+	// default for every launch.
+	app.handoffToken = strings.TrimSpace(os.Getenv("AIBUTLER_HANDOFF_TOKEN"))
 
 	// Ensure data directory exists.
 	if err := os.MkdirAll(dataDir, 0700); err != nil {
@@ -567,11 +582,21 @@ func Bootstrap(dataDir, dbPath string) (*App, error) {
 	for _, chName := range cfg.Settings.ActiveChannels {
 		switch chName {
 		case "webchat":
+			webPort := cfg.Configurations.Web.Port
+			if raw := strings.TrimSpace(os.Getenv("AIBUTLER_WEB_PORT")); raw != "" {
+				if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 65535 {
+					webPort = n
+				}
+			}
+			autoPort := strings.EqualFold(os.Getenv("AIBUTLER_AUTO_PORT"), "1") || strings.EqualFold(os.Getenv("AIBUTLER_AUTO_PORT"), "true")
 			webCfg := webchat.Config{
-				Port:          cfg.Configurations.Web.Port,
+				Port:          webPort,
 				BindAddress:   cfg.Configurations.Web.BindAddress,
 				MaxUploadSize: cfg.Configurations.Web.MaxUploadSize * 1024 * 1024,
 				Pipeline:      app.MediaPipeline,
+				AutoPort:      autoPort,
+				InstanceID:    app.instanceID,
+				HandoffToken:  app.handoffToken,
 				Version:       Version,
 			}
 			wa := webchat.New(webCfg)
