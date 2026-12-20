@@ -144,12 +144,19 @@ function Install-Aibutler {
     Get-RemoteFile "$ReleasesBase/download/$Tag/checksums.txt.sigstore.json" $bundle
 
     Info "Verifying cosign keyless signature (release.yml@refs/tags/$Tag)"
-    $verifyOutput = & $Cosign verify-blob `
-      --bundle $bundle `
-      --certificate-identity "$WorkflowIdentityBase@refs/tags/$Tag" `
-      --certificate-oidc-issuer $OidcIssuer `
-      $checksums 2>&1
-    if ($LASTEXITCODE -ne 0) {
+    $oldEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+      $verifyOutput = & $Cosign verify-blob `
+        --bundle $bundle `
+        --certificate-identity "$WorkflowIdentityBase@refs/tags/$Tag" `
+        --certificate-oidc-issuer $OidcIssuer `
+        $checksums 2>&1
+      $verifyCode = $LASTEXITCODE
+    } finally {
+      $ErrorActionPreference = $oldEap
+    }
+    if ($verifyCode -ne 0) {
       $verifyOutput | ForEach-Object { Write-Host $_ }
       Fail "cosign signature verification failed for $Tag"
     }
@@ -196,8 +203,15 @@ function Install-Aibutler {
     Move-Item -LiteralPath $tmpDest -Destination $dest
     Unblock-File -LiteralPath $dest -ErrorAction SilentlyContinue
 
-    $versionOutput = (& $dest version 2>&1 | Select-Object -First 1)
-    if ($LASTEXITCODE -ne 0) {
+    $oldEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+      $versionOutput = (& $dest version 2>&1 | Select-Object -First 1)
+      $versionCode = $LASTEXITCODE
+    } finally {
+      $ErrorActionPreference = $oldEap
+    }
+    if ($versionCode -ne 0) {
       Fail "installed binary failed to run: $versionOutput"
     }
     Info "Installed $dest ($versionOutput)"
@@ -212,9 +226,16 @@ function Install-Aibutler {
       Info "Skipping 'aibutler up' (AIBUTLER_NO_UP=1)"
     } else {
       Info "Starting AI Butler (first run may download Ollama and a local model)..."
-      & $dest up
-      if ($LASTEXITCODE -ne 0) {
-        Fail "'aibutler up' failed with exit code $LASTEXITCODE"
+      $oldEap = $ErrorActionPreference
+      $ErrorActionPreference = "Continue"
+      try {
+        & $dest up
+        $upCode = $LASTEXITCODE
+      } finally {
+        $ErrorActionPreference = $oldEap
+      }
+      if ($upCode -ne 0) {
+        Fail "'aibutler up' failed with exit code $upCode"
       }
     }
   } finally {
