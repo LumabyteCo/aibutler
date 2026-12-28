@@ -4,13 +4,13 @@ go 1.27.5
 
 require (
 	filippo.io/age v1.4.0
-	github.com/chromedp/chromedp v0.24.8
+	github.com/chromedp/chromedp v0.24.9
 	github.com/extism/go-sdk v1.7.1
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/pelletier/go-toml/v2 v2.4.3
-	github.com/zalando/go-keyring v0.2.8
-	golang.org/x/crypto v0.61.0
+	github.com/zalando/go-keyring v0.2.9
+	golang.org/x/crypto v0.62.0
 	golang.org/x/text v0.45.0
 	gopkg.in/yaml.v3 v3.0.1
 	mvdan.cc/sh/v3 v3.15.0
@@ -19,7 +19,7 @@ require (
 
 require (
 	filippo.io/hpke v0.4.0 // indirect
-	github.com/chromedp/cdproto v0.161.4 // indirect
+	github.com/chromedp/cdproto v0.162.7 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
 	github.com/dylibso/observe-sdk/go v0.0.0-20240819160327-2d926c5d788a // indirect
 	github.com/go-json-experiment/json v0.0.0-20260214004413-d219187c3433 // indirect
